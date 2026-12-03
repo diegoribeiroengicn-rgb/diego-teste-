@@ -329,12 +329,14 @@ export type Contagem = {
   naoLiberada: number;
   aConferir: number;
   semResultado: number;
-  /** (liberadas + com restrição) ÷ total de ATs do grupo. */
+    /** liberada + liberada c/ restrição + não liberada — base de todos os percentuais. */
+  comResultado: number;
+  /** (liberadas + c/ restrição) ÷ ATs com resultado. */
   pctLiberacao: number;
 };
 
 export function contar(ats: AtConsolidada[]): Contagem {
-  const c = { total: ats.length, liberada: 0, restricao: 0, naoLiberada: 0, aConferir: 0, semResultado: 0, pctLiberacao: 0 };
+  const c = { total: ats.length, liberada: 0, restricao: 0, naoLiberada: 0, aConferir: 0, semResultado: 0, comResultado: 0, pctLiberacao: 0 };
   for (const at of ats) {
     if (at.statusAtual === "LIBERADA") c.liberada++;
     else if (at.statusAtual === "LIBERADA COM RESTRIÇÃO") c.restricao++;
@@ -342,7 +344,8 @@ export function contar(ats: AtConsolidada[]): Contagem {
     else if (at.statusAtual === "A CONFERIR") c.aConferir++;
     else c.semResultado++;
   }
-  c.pctLiberacao = c.total ? Math.round(((c.liberada + c.restricao) / c.total) * 1000) / 10 : 0;
+  c.comResultado = c.liberada + c.restricao + c.naoLiberada;
+  c.pctLiberacao = c.comResultado ? Math.round(((c.liberada + c.restricao) / c.comResultado) * 1000) / 10 : 0;
   return c;
 }
 
@@ -462,3 +465,10 @@ export const COR_STATUS: Record<StatusAt, string> = {
   "A CONFERIR": "64748B",
   "SEM RESULTADO": "CBD5E1",
 };
+
+export const NOTA_PERCENTUAIS =
+  "Percentuais calculados sobre as ATs com resultado (liberada + liberada c/ restrição + não liberada), por isso as três somam 100%. " +
+  "ATs a conferir e sem resultado são mostradas à parte, em quantidade, e não entram nessa base. \"% liberadas\" = liberadas + liberadas c/ restrição.";
+
+/** Percentual de `parte` sobre as ATs com resultado do grupo. */
+export const pctResultado = (parte: number, c: Contagem): number => pct(parte, c.comResultado);

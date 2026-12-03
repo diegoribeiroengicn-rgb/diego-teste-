@@ -1,4 +1,4 @@
-import { contar, type AtConsolidada, type Contagem, type GrupoResumo, type RelatorioCategoria, type StatusAt } from "@/lib/relatorio-geral/calculo";
+import { contar, NOTA_PERCENTUAIS, pctResultado, type AtConsolidada, type Contagem, type GrupoResumo, type RelatorioCategoria, type StatusAt } from "@/lib/relatorio-geral/calculo";
 
 /** Visualização em tela do Relatório Geral (somente leitura, sem estado). */
 
@@ -74,7 +74,7 @@ export function TabelaResumo({ titulo, primeira, grupos }: { titulo: string; pri
       <table className="mt-2 w-full text-left text-xs">
         <thead className="text-(--color-text-weak)"><tr>
           <th className="px-4 py-2 font-medium">{primeira}</th><th className="px-2 py-2 text-right font-medium">ATs</th><th className="px-2 py-2 text-right font-medium">Liberadas</th>
-          <th className="px-2 py-2 text-right font-medium">C/ restrição</th><th className="px-2 py-2 text-right font-medium">Não lib.</th><th className="px-2 py-2 text-right font-medium">A conferir</th><th className="px-4 py-2 text-right font-medium">% liberação</th>
+          <th className="px-2 py-2 text-right font-medium">C/ restrição</th><th className="px-2 py-2 text-right font-medium">Não lib.</th><th className="px-2 py-2 text-right font-medium">A conferir</th><th className="px-4 py-2 text-right font-medium">% liberadas</th>
         </tr></thead>
         <tbody>
           {grupos.map((g) => (
@@ -137,14 +137,16 @@ export function SecaoCategoria({ cat, titulo }: { cat: RelatorioCategoria; titul
         <Cartao titulo={cat.categoria === "PRESTADOR" ? "Obras/projetos" : "Empreendimentos (campo parcial)"} valor={cat.resumo.obras} />
         <Cartao titulo="Projetos (PEP)" valor={cat.resumo.projetos} />
         <Cartao titulo="ATs analisadas" valor={c.total} />
-        <Cartao titulo={`% liberação`} valor={pct(c.pctLiberacao)} />
-        <Cartao titulo="Liberadas" valor={`${c.liberada} · ${pct(c.total ? (100 * c.liberada) / c.total : 0)}`} cor={COR.liberada} />
-        <Cartao titulo="Liberadas c/ restrição" valor={`${c.restricao} · ${pct(c.total ? (100 * c.restricao) / c.total : 0)}`} cor="#A16207" />
-        <Cartao titulo="Não liberadas" valor={`${c.naoLiberada} · ${pct(c.total ? (100 * c.naoLiberada) / c.total : 0)}`} cor={COR.naoLiberada} />
+        <Cartao titulo="% liberadas (c/ e s/ restrição)" valor={pct(c.pctLiberacao)} />
+        <Cartao titulo="ATs com resultado (base dos %)" valor={c.comResultado} />
+        <Cartao titulo="Liberadas" valor={`${c.liberada} · ${pct(pctResultado(c.liberada, c))}`} cor={COR.liberada} />
+        <Cartao titulo="Liberadas c/ restrição" valor={`${c.restricao} · ${pct(pctResultado(c.restricao, c))}`} cor="#A16207" />
+        <Cartao titulo="Não liberadas" valor={`${c.naoLiberada} · ${pct(pctResultado(c.naoLiberada, c))}`} cor={COR.naoLiberada} />
         <Cartao titulo="A conferir / sem resultado" valor={`${c.aConferir} / ${c.semResultado}`} />
         <Cartao titulo="Análises sem Nº de AT (à parte)" valor={cat.resumoSemAt.total} />
         <Cartao titulo="Registros p/ conferência" valor={erros} />
       </div>
+      <p className="text-xs text-(--color-text-dim)">{NOTA_PERCENTUAIS}</p>
       {cat.resumo.contagem.total === 0 && <p className="rounded-xl border border-(--color-border) bg-(--color-surface-1) px-4 py-3 text-sm text-(--color-text-dim)">Nenhuma AT encontrada para estes filtros.</p>}
       <div className="grid gap-4 xl:grid-cols-2">
         <GraficoGrupos titulo={`ATs por ${cat.categoria === "PRESTADOR" ? "prestador" : "cessionário"}`} grupos={cat.porEntidade} />
@@ -167,13 +169,14 @@ export function SecaoComparativo({ p, c }: { p: RelatorioCategoria; c: Relatorio
         <Cartao titulo="Prestadores analisados" valor={p.resumo.entidades} />
         <Cartao titulo="Cessionários analisados" valor={c.resumo.entidades} />
         <Cartao titulo="Total de ATs (global)" valor={gl.total} />
-        <Cartao titulo="% liberação (global)" valor={pct(gl.pctLiberacao)} />
-        <Cartao titulo="Liberadas" valor={`${gl.liberada} · ${pct(gl.total ? (100 * gl.liberada) / gl.total : 0)}`} cor={COR.liberada} />
-        <Cartao titulo="Liberadas c/ restrição" valor={`${gl.restricao} · ${pct(gl.total ? (100 * gl.restricao) / gl.total : 0)}`} cor="#A16207" />
-        <Cartao titulo="Não liberadas" valor={`${gl.naoLiberada} · ${pct(gl.total ? (100 * gl.naoLiberada) / gl.total : 0)}`} cor={COR.naoLiberada} />
+        <Cartao titulo="% liberadas (global, c/ e s/ restrição)" valor={pct(gl.pctLiberacao)} />
+        <Cartao titulo="Liberadas" valor={`${gl.liberada} · ${pct(pctResultado(gl.liberada, gl))}`} cor={COR.liberada} />
+        <Cartao titulo="Liberadas c/ restrição" valor={`${gl.restricao} · ${pct(pctResultado(gl.restricao, gl))}`} cor="#A16207" />
+        <Cartao titulo="Não liberadas" valor={`${gl.naoLiberada} · ${pct(pctResultado(gl.naoLiberada, gl))}`} cor={COR.naoLiberada} />
         <Cartao titulo="Obras/empreendimentos (por categoria)" valor={`${p.resumo.obras} + ${c.resumo.obras}`} />
       </div>
       <GraficoGrupos titulo="Comparativo entre categorias (proporção de cada situação)" proporcional grupos={[g("Prestadores", pc), g("Cessionários", cc), g("Global", gl)]} />
+      <p className="text-xs text-(--color-text-dim)">{NOTA_PERCENTUAIS}</p>
       <p className="text-xs text-(--color-text-dim)">Prestadores e cessionários mantêm identificadores próprios — códigos e ATs de uma categoria nunca são fundidos com os da outra.</p>
     </section>
   );

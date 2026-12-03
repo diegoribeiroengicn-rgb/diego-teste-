@@ -1,7 +1,7 @@
 import ExcelJS from "exceljs";
 import { semAcento } from "@/lib/planilha-analise-calculo";
 import {
-  agruparDisciplinas, contar, COR_STATUS, pct,
+  agruparDisciplinas, contar, COR_STATUS, NOTA_PERCENTUAIS, pct,
   type AtConsolidada, type Contagem, type GrupoResumo, type RelatorioCategoria, type StatusAt,
 } from "@/lib/relatorio-geral/calculo";
 import type { RelatorioGeral } from "@/lib/relatorio-geral/dados";
@@ -140,13 +140,13 @@ type LinhaStatus = { rotulo: string; c: Contagem };
 
 /** Tabela: rótulo | 5 status | Total (fórmula) | % liberação (fórmula). */
 function tabelaStatus(ctx: Ctx, ws: ExcelJS.Worksheet, linhaInicio: number, primeiraColuna: string, itens: LinhaStatus[]) {
-  const colunas = [primeiraColuna, "Liberada", "Liberada c/ restrição", "Não liberada", "A conferir", "Sem resultado", "Total de ATs", "% liberação"];
+  const colunas = [primeiraColuna, "Liberada", "Liberada c/ restrição", "Não liberada", "A conferir", "Sem resultado", "Total de ATs", "% liberadas (sobre ATs com resultado)"];
   const linhas: Valor[][] = itens.map((it, i) => {
     const r = linhaInicio + 1 + i;
     return [
       it.rotulo, it.c.liberada, it.c.restricao, it.c.naoLiberada, it.c.aConferir, it.c.semResultado,
       { formula: `SUM(B${r}:F${r})`, result: it.c.total },
-      { formula: `IF(G${r}=0,0,(B${r}+C${r})/G${r})`, result: it.c.total ? (it.c.liberada + it.c.restricao) / it.c.total : 0 },
+      { formula: `IF(B${r}+C${r}+D${r}=0,0,(B${r}+C${r})/(B${r}+C${r}+D${r}))`, result: it.c.comResultado ? (it.c.liberada + it.c.restricao) / it.c.comResultado : 0 },
     ];
   });
   const t = addTabela(ctx, ws, linhaInicio, colunas, linhas, { formatos: { 8: "0.0%" } });
@@ -163,7 +163,8 @@ function tabelaStatus(ctx: Ctx, ws: ExcelJS.Worksheet, linhaInicio: number, prim
   });
   ws.getCell(rt, 7).value = { formula: `SUM(G${t.primeira}:G${t.ultima})`, result: soma("total") };
   const lib = soma("liberada") + soma("restricao");
-  ws.getCell(rt, 8).value = { formula: `IF(G${rt}=0,0,(B${rt}+C${rt})/G${rt})`, result: soma("total") ? lib / soma("total") : 0 };
+  const comRes = soma("liberada") + soma("restricao") + soma("naoLiberada");
+  ws.getCell(rt, 8).value = { formula: `IF(B${rt}+C${rt}+D${rt}=0,0,(B${rt}+C${rt})/(B${rt}+C${rt}+D${rt}))`, result: comRes ? lib / comRes : 0 };
   ws.getCell(rt, 8).numFmt = "0.0%";
   for (let c = 1; c <= 8; c++) {
     const cell = ws.getCell(rt, c);
@@ -203,24 +204,32 @@ function abaResumoGerencial(ctx: Ctx, nome: string, titulo: string, rel: Relator
     ["Projetos (PEP informado)", cat.resumo.projetos],
   ];
   const kpi: Valor[][] = itens.map(([k, v]) => [k, v, null]);
-  const linhaTotal = base + 1 + kpi.length + 1; // linha de "ATs analisadas" (cabeçalho em `base`)
+  const linhaTotal = base + 1 + kpi.length + 1; // linha de "ATs analisadas"
   const primeiraStatus = linhaTotal + 1;
-  const status: [string, number][] = [
-    ["ATs liberadas", c.liberada], ["ATs liberadas com restrição", c.restricao], ["ATs não liberadas", c.naoLiberada],
-    ["ATs a conferir (status indefinido)", c.aConferir], ["ATs sem resultado (em análise/hold/canceladas)", c.semResultado],
+  const linhaBase = primeiraStatus + 5; // "ATs com resultado" (base dos percentuais)
+  const status: [string, number, boolean][] = [
+    ["ATs liberadas", c.liberada, true], ["ATs liberadas com restrição", c.restricao, true], ["ATs não liberadas", c.naoLiberada, true],
+    ["ATs a conferir (status indefinido)", c.aConferir, false], ["ATs sem resultado (em análise/hold/canceladas)", c.semResultado, false],
   ];
   kpi.push([
     "ATs analisadas (com Nº de AT)",
     { formula: `SUM(B${primeiraStatus}:B${primeiraStatus + 4})`, result: c.total },
-    { formula: `IF(B${linhaTotal}=0,0,B${linhaTotal}/B${linhaTotal})`, result: c.total ? 1 : 0 },
+    null,
   ]);
-  status.forEach(([k, v], i) => kpi.push([k, v, { formula: `IF(B$${linhaTotal}=0,0,B${primeiraStatus + i}/B$${linhaTotal})`, result: c.total ? v / c.total : 0 }]));
-  const t = addTabela(ctx, ws, base, ["Indicador", "Quantidade", "% das ATs"], kpi, { formatos: { 3: "0.0%" } });
+  status.forEach(([k, v, naBase], i) => kpi.push([k, v, naBase
+    ? { formula: `IF(B$${linhaBase}=0,0,B${primeiraStatus + i}/B$${linhaBase})`, result: c.comResultado ? v / c.comResultado : 0 }
+    : null]));
+  kpi.push(["ATs com resultado (base dos percentuais)", { formula: `SUM(B${primeiraStatus}:B${primeiraStatus + 2})`, result: c.comResultado }, { formula: `IF(B${linhaBase}=0,0,B${linhaBase}/B${linhaBase})`, result: c.comResultado ? 1 : 0 }]);
+  kpi.push(["% liberadas (liberadas + c/ restrição)", { formula: `IF(B${linhaBase}=0,0,(B${primeiraStatus}+B${primeiraStatus + 1})/B${linhaBase})`, result: c.comResultado ? (c.liberada + c.restricao) / c.comResultado : 0 }, null]);
+  const t = addTabela(ctx, ws, base, ["Indicador", "Quantidade", "% sobre ATs com resultado"], kpi, { formatos: { 3: "0.0%" } });
+  ws.getCell(t.ultima, 2).numFmt = "0.0%"; // última linha = % liberadas
 
   // análises sem AT (à parte)
   const sa = cat.resumoSemAt;
   ws.getCell(t.ultima + 2, 1).value = `Análises SEM Nº de AT válido (tratadas isoladamente, fora dos totais acima): ${sa.total} — liberadas ${sa.liberada}, c/ restrição ${sa.restricao}, não liberadas ${sa.naoLiberada}, sem resultado ${sa.semResultado}`;
   ws.getCell(t.ultima + 2, 1).font = { italic: true, color: { argb: "FF64748B" } };
+  ws.getCell(t.ultima + 4, 1).value = NOTA_PERCENTUAIS;
+  ws.getCell(t.ultima + 4, 1).font = { italic: true, color: { argb: "FF64748B" } };
   ws.getCell(t.ultima + 3, 1).value = `Linhas lidas: ${cat.totalLinhasLidas} · submissões únicas: ${cat.totalSubmissoesUnicas} · cópias idênticas ignoradas: ${cat.totalDuplicadasIgnoradas}`;
   ws.getCell(t.ultima + 3, 1).font = { italic: true, color: { argb: "FF64748B" } };
 
@@ -234,7 +243,7 @@ function abaResumoGerencial(ctx: Ctx, nome: string, titulo: string, rel: Relator
   });
 
   // por disciplina
-  const linhaDisc = t.ultima + 6;
+  const linhaDisc = t.ultima + 7;
   ws.getCell(linhaDisc - 1, 1).value = "Distribuição por disciplina";
   ws.getCell(linhaDisc - 1, 1).font = { bold: true, size: 12, color: { argb: argb(NAVY) } };
   const disc = cat.porDisciplina.map((g) => ({ rotulo: g.rotulo, c: g.contagem }));
@@ -261,7 +270,7 @@ function abaResumoIndividual(ctx: Ctx, nome: string, titulo: string, rel: Relato
       longo.push([g.rotulo, disciplina, c.liberada, c.restricao, c.naoLiberada, c.aConferir, c.semResultado, c.total, c.pctLiberacao / 100]);
     }
   });
-  addTabela(ctx, ws, linhaDet, [r.entidade + " — " + r.empresa, "Disciplina", "Liberada", "Liberada c/ restrição", "Não liberada", "A conferir", "Sem resultado", "Total", "% liberação"], longo, { formatos: { 9: "0.0%" } });
+  addTabela(ctx, ws, linhaDet, [r.entidade + " — " + r.empresa, "Disciplina", "Liberada", "Liberada c/ restrição", "Não liberada", "A conferir", "Sem resultado", "Total", "% liberadas (sobre ATs com resultado)"], longo, { formatos: { 9: "0.0%" } });
   ws.getColumn(2).width = 28;
   return ws;
 }
@@ -365,24 +374,26 @@ function abaVisaoGeral(ctx: Ctx, rel: RelatorioGeral, p: RelatorioCategoria, c: 
 
   // percentuais
   const linhaPct = t.ultima + 3;
-  ws.getCell(linhaPct - 1, 1).value = "Percentual de cada situação (sobre o total de ATs de cada categoria)";
+  ws.getCell(linhaPct - 1, 1).value = "Percentual de cada situação (sobre as ATs com resultado de cada categoria — as três somam 100%)";
   ws.getCell(linhaPct - 1, 1).font = { bold: true, size: 12, color: { argb: argb(NAVY) } };
-  const rot = ["Liberadas", "Liberadas com restrição", "Não liberadas", "A conferir", "Sem resultado"];
+  const rot = ["Liberadas", "Liberadas com restrição", "Não liberadas"];
   const campos: (keyof Contagem)[] = ["liberada", "restricao", "naoLiberada", "aConferir", "semResultado"];
-  const totais = { B: pc.total, C: cc.total, D: pc.total + cc.total };
+  const totais = { B: pc.comResultado, C: cc.comResultado, D: pc.comResultado + cc.comResultado };
   const linhasPct: Valor[][] = rot.map((nome, i) => {
     const r = linhaPct + 1 + i;
     const v = (k: "B" | "C" | "D") => {
       const val = k === "B" ? pc[campos[i]] as number : k === "C" ? cc[campos[i]] as number : (pc[campos[i]] as number) + (cc[campos[i]] as number);
-      return { formula: `IF(${k}$${L(5)}=0,0,${k}${L(6 + i)}/${k}$${L(5)})`, result: totais[k] ? val / totais[k] : 0 };
+      return { formula: `IF(SUM(${k}$${L(6)}:${k}$${L(8)})=0,0,${k}${L(6 + i)}/SUM(${k}$${L(6)}:${k}$${L(8)}))`, result: totais[k] ? val / totais[k] : 0 };
     };
     return [nome, v("B"), v("C"), v("D")];
   });
   const tp = addTabela(ctx, ws, linhaPct, ["Situação", "Prestadores", "Cessionários", "Global"], linhasPct, { formatos: { 2: "0.0%", 3: "0.0%", 4: "0.0%" } });
 
+  ws.getCell(tp.ultima + 1, 1).value = NOTA_PERCENTUAIS;
+  ws.getCell(tp.ultima + 1, 1).font = { italic: true, color: { argb: "FF64748B" } };
   const sa = (x: RelatorioCategoria) => x.resumoSemAt;
-  ws.getCell(tp.ultima + 2, 1).value = `Análises SEM Nº de AT (fora dos totais): prestadores ${sa(p).total} · cessionários ${sa(c).total}. Identificadores de naturezas diferentes não são fundidos: cada categoria mantém suas próprias chaves.`;
-  ws.getCell(tp.ultima + 2, 1).font = { italic: true, color: { argb: "FF64748B" } };
+  ws.getCell(tp.ultima + 3, 1).value = `Análises SEM Nº de AT (fora dos totais): prestadores ${sa(p).total} · cessionários ${sa(c).total}. Identificadores de naturezas diferentes não são fundidos: cada categoria mantém suas próprias chaves.`;
+  ws.getCell(tp.ultima + 3, 1).font = { italic: true, color: { argb: "FF64748B" } };
 
   // gráficos
   ctx.graficos.push({
@@ -434,7 +445,7 @@ function abaIndicadoresDisciplina(ctx: Ctx, rel: RelatorioGeral, p: RelatorioCat
       (cp?.pctLiberacao ?? 0) / 100, (cc?.pctLiberacao ?? 0) / 100,
     ];
   });
-  const t = addTabela(ctx, ws, 4, ["Disciplina", "ATs prestadores", "ATs cessionários", "Total", "% liberação prestadores", "% liberação cessionários"], linhas, { formatos: { 5: "0.0%", 6: "0.0%" } });
+  const t = addTabela(ctx, ws, 4, ["Disciplina", "ATs prestadores", "ATs cessionários", "Total", "% liberadas prestadores", "% liberadas cessionários"], linhas, { formatos: { 5: "0.0%", 6: "0.0%" } });
   ctx.graficos.push({
     planilha: ws.name, titulo: "ATs por disciplina — prestadores × cessionários", tipo: "barras-agrupadas", horizontal: true,
     categoriasRef: refPlanilha(ws.name, `$A$${t.primeira}:$A$${t.ultima}`),
@@ -455,7 +466,7 @@ function abaIndicadoresDisciplina(ctx: Ctx, rel: RelatorioGeral, p: RelatorioCat
       if (cn) longo.push([rotulo, cat, cn.liberada, cn.restricao, cn.naoLiberada, cn.aConferir, cn.semResultado, cn.total, cn.pctLiberacao / 100]);
     }
   }
-  addTabela(ctx, ws, linhaLongo, ["Disciplina", "Categoria", "Liberada", "Liberada c/ restrição", "Não liberada", "A conferir", "Sem resultado", "Total", "% liberação"], longo, { formatos: { 9: "0.0%" } });
+  addTabela(ctx, ws, linhaLongo, ["Disciplina", "Categoria", "Liberada", "Liberada c/ restrição", "Não liberada", "A conferir", "Sem resultado", "Total", "% liberadas (sobre ATs com resultado)"], longo, { formatos: { 9: "0.0%" } });
 }
 
 // ------------------------------------------------------------- entrada

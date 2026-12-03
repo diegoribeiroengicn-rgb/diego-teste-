@@ -2,7 +2,7 @@ import { criarDocumento, documentoParaBuffer as pdfParaBuffer, cabecalho, secao 
 import { desenharBarrasHorizontaisEmpilhadas, desenharDonut } from "@/lib/export-pdf-graficos";
 import type { Paragraph, Table } from "docx";
 import { cabecalhoInstitucional, documentoParaBuffer as wordParaBuffer, secao as wordSecao, paragrafo, tabelaDados as wordTabela, tabelaIndicadores, nomeArquivo } from "@/lib/export-word";
-import { contar, type AtConsolidada, type GrupoResumo, type RelatorioCategoria } from "@/lib/relatorio-geral/calculo";
+import { contar, NOTA_PERCENTUAIS, pctResultado, type AtConsolidada, type GrupoResumo, type RelatorioCategoria } from "@/lib/relatorio-geral/calculo";
 import type { RelatorioGeral } from "@/lib/relatorio-geral/dados";
 
 const VERDE = "#16A34A";
@@ -33,11 +33,12 @@ function indicadores(cat: RelatorioCategoria): [string, string][] {
     [cat.categoria === "PRESTADOR" ? "Obras/projetos" : "Empreendimentos (campo parcial na base)", String(cat.resumo.obras)],
     ["Projetos (PEP)", String(cat.resumo.projetos)],
     ["ATs analisadas (com Nº de AT)", String(c.total)],
-    ["ATs liberadas", `${c.liberada} (${pctTxt(c.total ? (100 * c.liberada) / c.total : 0)})`],
-    ["ATs liberadas com restrição", `${c.restricao} (${pctTxt(c.total ? (100 * c.restricao) / c.total : 0)})`],
-    ["ATs não liberadas", `${c.naoLiberada} (${pctTxt(c.total ? (100 * c.naoLiberada) / c.total : 0)})`],
+    ["ATs com resultado (base dos percentuais)", String(c.comResultado)],
+    ["ATs liberadas", `${c.liberada} (${pctTxt(pctResultado(c.liberada, c))})`],
+    ["ATs liberadas com restrição", `${c.restricao} (${pctTxt(pctResultado(c.restricao, c))})`],
+    ["ATs não liberadas", `${c.naoLiberada} (${pctTxt(pctResultado(c.naoLiberada, c))})`],
     ["ATs a conferir / sem resultado", `${c.aConferir} / ${c.semResultado}`],
-    [`% de liberação (${ent})`, pctTxt(c.pctLiberacao)],
+    [`% liberadas (c/ e s/ restrição) — ${ent}`, pctTxt(c.pctLiberacao)],
     ["Análises sem Nº de AT (fora dos totais)", String(cat.resumoSemAt.total)],
   ];
 }
@@ -91,10 +92,10 @@ function secaoPdfCategoria(doc: PDFKit.PDFDocument, cat: RelatorioCategoria) {
 
   doc.addPage();
   pdfSecao(doc, `${nome} — resumo individual`);
-  pdfTabela(doc, ["Código — Empresa", "ATs", "Liberadas", "C/ restrição", "Não lib.", "% liberação"],
+  pdfTabela(doc, ["Código — Empresa", "ATs", "Liberadas", "C/ restrição", "Não lib.", "% liberadas"],
     cat.porEntidade.map((g) => ({
       "Código — Empresa": g.rotulo, "ATs": g.contagem.total, "Liberadas": g.contagem.liberada, "C/ restrição": g.contagem.restricao,
-      "Não lib.": g.contagem.naoLiberada, "% liberação": pctTxt(g.contagem.pctLiberacao),
+      "Não lib.": g.contagem.naoLiberada, "% liberadas": pctTxt(g.contagem.pctLiberacao),
     })));
   pdfSecao(doc, `${nome} — ATs que permanecem não liberadas`);
   pdfTabela(doc, ["Código", "Empresa", "Disciplina", "AT", "Última submissão", "Status"], cat.naoLiberadas.map(linhaAt));
@@ -103,6 +104,7 @@ function secaoPdfCategoria(doc: PDFKit.PDFDocument, cat: RelatorioCategoria) {
   const porTipo = new Map<string, number>();
   for (const i of erros) porTipo.set(i.flag.tipo, (porTipo.get(i.flag.tipo) ?? 0) + 1);
   pdfTabela(doc, ["Tipo", "Ocorrências"], [...porTipo.entries()].map(([Tipo, n]) => ({ "Tipo": Tipo, "Ocorrências": n })));
+  doc.font("Helvetica-Oblique").fontSize(8.5).fillColor("#64748B").text(NOTA_PERCENTUAIS);
   doc.font("Helvetica-Oblique").fontSize(8.5).fillColor("#64748B").text("A lista completa de registros e o histórico de submissões estão no Excel.");
 }
 
@@ -122,7 +124,7 @@ export async function gerarPdfRelatorioGeral(rel: RelatorioGeral): Promise<{ buf
       ["Obras/empreendimentos", p.resumo.obras, c.resumo.obras, p.resumo.obras + c.resumo.obras],
       ["ATs analisadas", pc.total, cc.total, gl.total], ["Liberadas", pc.liberada, cc.liberada, gl.liberada],
       ["Liberadas c/ restrição", pc.restricao, cc.restricao, gl.restricao], ["Não liberadas", pc.naoLiberada, cc.naoLiberada, gl.naoLiberada],
-      ["% liberação", pctTxt(pc.pctLiberacao), pctTxt(cc.pctLiberacao), pctTxt(gl.pctLiberacao)],
+      ["% liberadas", pctTxt(pc.pctLiberacao), pctTxt(cc.pctLiberacao), pctTxt(gl.pctLiberacao)],
     ].map((l) => Object.fromEntries(["Indicador", "Prestadores", "Cessionários", "Global"].map((k, i) => [k, l[i]]))));
     void linha;
     const larguraTotal = doc.page.width - doc.page.margins.left - doc.page.margins.right;
@@ -156,16 +158,16 @@ function secaoWord(cat: RelatorioCategoria): (Paragraph | Table)[] {
     wordSecao(`${nome} — indicadores`, 1),
     ...tabelaIndicadores(indicadores(cat)),
     wordSecao(`${nome} — resumo individual`, 2),
-    ...wordTabela(["Código — Empresa", "ATs", "Liberadas", "C/ restrição", "Não lib.", "% liberação"],
+    ...wordTabela(["Código — Empresa", "ATs", "Liberadas", "C/ restrição", "Não lib.", "% liberadas"],
       cat.porEntidade.map((g) => ({
         "Código — Empresa": g.rotulo, "ATs": g.contagem.total, "Liberadas": g.contagem.liberada, "C/ restrição": g.contagem.restricao,
-        "Não lib.": g.contagem.naoLiberada, "% liberação": pctTxt(g.contagem.pctLiberacao),
+        "Não lib.": g.contagem.naoLiberada, "% liberadas": pctTxt(g.contagem.pctLiberacao),
       }))),
     wordSecao(`${nome} — distribuição por disciplina`, 2),
-    ...wordTabela(["Disciplina", "ATs", "Liberadas", "C/ restrição", "Não lib.", "% liberação"],
+    ...wordTabela(["Disciplina", "ATs", "Liberadas", "C/ restrição", "Não lib.", "% liberadas"],
       cat.porDisciplina.map((g) => ({
         "Disciplina": g.rotulo, "ATs": g.contagem.total, "Liberadas": g.contagem.liberada, "C/ restrição": g.contagem.restricao,
-        "Não lib.": g.contagem.naoLiberada, "% liberação": pctTxt(g.contagem.pctLiberacao),
+        "Não lib.": g.contagem.naoLiberada, "% liberadas": pctTxt(g.contagem.pctLiberacao),
       }))),
     wordSecao(`${nome} — ATs que permanecem não liberadas`, 2),
     ...wordTabela(["Código", "Empresa", "Disciplina", "AT", "Última submissão", "Status"], cat.naoLiberadas.map(linhaAt)),
@@ -190,12 +192,13 @@ export async function gerarWordRelatorioGeral(rel: RelatorioGeral, usuario: stri
       { Indicador: "Liberadas", Prestadores: pc.liberada, "Cessionários": cc.liberada, Global: gl.liberada },
       { Indicador: "Liberadas c/ restrição", Prestadores: pc.restricao, "Cessionários": cc.restricao, Global: gl.restricao },
       { Indicador: "Não liberadas", Prestadores: pc.naoLiberada, "Cessionários": cc.naoLiberada, Global: gl.naoLiberada },
-      { Indicador: "% liberação", Prestadores: pctTxt(pc.pctLiberacao), "Cessionários": pctTxt(cc.pctLiberacao), Global: pctTxt(gl.pctLiberacao) },
+      { Indicador: "% liberadas", Prestadores: pctTxt(pc.pctLiberacao), "Cessionários": pctTxt(cc.pctLiberacao), Global: pctTxt(gl.pctLiberacao) },
     ]));
     filhos.push(paragrafo("Prestadores e cessionários mantêm identificadores próprios; os códigos não são somados entre as categorias.", { italico: true }));
     filhos.push(...secaoWord(p), ...secaoWord(c));
   } else if (p) filhos.push(...secaoWord(p));
   else if (c) filhos.push(...secaoWord(c));
+  filhos.push(paragrafo(NOTA_PERCENTUAIS, { italico: true }));
   filhos.push(paragrafo("Gráficos e o histórico completo das submissões estão disponíveis no arquivo Excel e no PDF.", { italico: true }));
   const buffer = await wordParaBuffer(filhos);
   return { buffer, nomeArquivo: nomeArquivo("GAT_Relatorio_Geral", rel.modalidade, new Date(rel.geradoEm).toISOString().slice(0, 10)) };
