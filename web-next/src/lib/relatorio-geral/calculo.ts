@@ -350,10 +350,13 @@ export function consolidar(linhas: LinhaBase[], categoria: Categoria): Resultado
     const ref = ultima ?? subs[subs.length - 1];
     const dataRef = ref.data_solicitacao ?? "";
     const art = /^ART/.test(norm(ref.disciplina));
+    // só linhas canceladas/obsoletas: foram descartadas — possivelmente superadas por definição
+    const descartada = !ultima && !art && subs.length > 0 && subs.every((x) => x.classe === "DESCONSIDERADA");
     const posterior = art ? [] : ats.filter((a) => a.codigo === ref.codigo && norm(a.disciplina) === norm(ref.disciplina)
       && (a.submissoes[a.submissoes.length - 1]?.data_solicitacao ?? "") > dataRef);
     const motivos: string[] = [];
     const rawAt = limpar(ref.num_at);
+    if (descartada) motivos.push("só linhas canceladas/obsoletas");
     motivos.push(art ? "ART/RRT: normalmente não tem N° AT" : rawAt === "" || /^[*\-–—.\s0]+$/.test(rawAt) ? "sem N° AT na planilha" : `N° AT "${rawAt}" sem vínculo seguro`);
     semAt.push({
       chave, categoria,
@@ -362,7 +365,7 @@ export function consolidar(linhas: LinhaBase[], categoria: Categoria): Resultado
       statusAtual: ultima ? (ultima.statusFinal as StatusFinal) : "SEM RESULTADO",
       dataSolicitacaoUltima: ref.data_solicitacao, dataAnaliseUltima: ref.data_analise,
       art,
-      possivelmenteSuperada: posterior.length > 0,
+      possivelmenteSuperada: posterior.length > 0 || descartada,
       superadaPor: posterior.length ? posterior[posterior.length - 1].numAt : null,
       motivos,
     });

@@ -60,7 +60,7 @@ const COLUNAS_AT = ["Código", "Empresa", "Disciplina", "AT", "Solicitação (ú
 const linhaSemAt = (g: GrupoSemAt) => ({
   "Natureza": g.art ? "ART/RRT" : "Análise", "Código": g.codigo, "Empresa": g.empresa, "Disciplina": g.disciplina, "Obra": g.obra || "—", "Análises": g.submissoes.length,
   "Solicitação (última)": fmtData(g.dataSolicitacaoUltima), "Status": g.statusAtual,
-  "Observação": g.art ? "ART/RRT: normalmente sem N° AT" : g.possivelmenteSuperada ? `possivelmente superada pela AT ${g.superadaPor}` : "sem N° AT",
+  "Observação": g.art ? "ART/RRT: normalmente sem N° AT" : g.possivelmenteSuperada ? (g.superadaPor ? `possivelmente superada pela AT ${g.superadaPor}` : "possivelmente superada (só canceladas/obsoletas)") : "sem N° AT",
 });
 const COLUNAS_SEM_AT = ["Natureza", "Código", "Empresa", "Disciplina", "Obra", "Análises", "Solicitação (última)", "Status", "Observação"];
 

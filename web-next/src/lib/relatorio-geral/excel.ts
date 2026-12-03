@@ -360,7 +360,7 @@ function abaSemAt(ctx: Ctx, nome: string, titulo: string, rel: RelatorioGeral, c
   const linhas: Valor[][] = cats.flatMap((cat) => cat.semAt.map((g): Valor[] => [
     ...(comCategoria ? [ROTULOS[cat.categoria].nomeCurto] : []),
     g.art ? "ART/RRT (normal sem AT)" : "Análise de projeto", g.codigo, g.empresa, g.disciplina, g.obra || NAO_INFORMADO, g.submissoes.length, dataExcel(g.dataSolicitacaoUltima), dataExcel(g.dataAnaliseUltima),
-    g.statusAtual, g.possivelmenteSuperada ? `Sim — há AT posterior (${g.superadaPor})` : "Não", g.motivos.join("; "),
+    g.statusAtual, g.possivelmenteSuperada ? (g.superadaPor ? `Sim — há AT posterior (${g.superadaPor})` : "Sim — só linhas canceladas/obsoletas") : "Não", g.motivos.join("; "),
   ]));
   ws.getCell(3, 1).value = "Análises sem Nº de AT válido ficam fora das ATs e dos totais: um registro por Código + Disciplina + Obra, com o status da última submissão do grupo.";
   ws.getCell(3, 1).font = { italic: true, color: { argb: "FF64748B" } };
@@ -387,7 +387,7 @@ function abaAlertas(ctx: Ctx, rel: RelatorioGeral, cats: RelatorioCategoria[], c
   const linhas: Valor[][] = [];
   for (const cat of cats) {
     const cc = comCategoria ? [ROTULOS[cat.categoria].nomeCurto] : [];
-    for (const g of cat.semAt.filter((x) => !x.art)) { // ART/RRT sem AT é normal: não gera alerta
+    for (const g of cat.semAt.filter((x) => !x.art && (!x.possivelmenteSuperada || x.superadaPor))) { // ART/RRT sem AT é normal: não gera alerta
       linhas.push([...cc, g.possivelmenteSuperada ? "POSSIVELMENTE_SUPERADA" : "SEM_AT", g.codigo, g.empresa, g.disciplina, "—",
         g.possivelmenteSuperada ? `Análise sem N° AT (${g.submissoes.length}) possivelmente superada pela AT ${g.superadaPor}, posterior no mesmo código e disciplina.` : `Análise sem N° AT (${g.submissoes.length} submissão(ões)); status da última: ${g.statusAtual}.`]);
     }

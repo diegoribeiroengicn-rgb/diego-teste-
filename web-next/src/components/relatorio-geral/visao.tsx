@@ -141,7 +141,7 @@ export function TabelaSemAt({ grupos }: { grupos: GrupoSemAt[] }) {
               <td className="px-4 py-1.5">{g.art ? "ART/RRT" : "Análise"}</td><td className="px-2 font-medium text-(--color-text)">{g.codigo}</td><td className="px-2">{g.empresa}</td><td className="px-2">{g.disciplina}</td>
               <td className="max-w-56 truncate px-2" title={g.obra}>{g.obra || "—"}</td><td className="px-2 text-right tabular-nums">{g.submissoes.length}</td>
               <td className="px-2 tabular-nums">{fmtData(g.dataSolicitacaoUltima)}</td><td className="px-2"><PillStatus s={g.statusAtual} /></td>
-              <td className="px-4 text-(--color-text-dim)">{g.possivelmenteSuperada ? `possivelmente superada pela AT ${g.superadaPor}` : g.motivos.join("; ")}</td>
+              <td className="px-4 text-(--color-text-dim)">{g.possivelmenteSuperada ? (g.superadaPor ? `possivelmente superada pela AT ${g.superadaPor}` : "possivelmente superada (só canceladas/obsoletas)") : g.motivos.join("; ")}</td>
             </tr>
           ))}
           {grupos.length === 0 && <tr><td colSpan={9} className="px-4 py-3 text-(--color-text-dim)">Nenhuma análise sem N° AT.</td></tr>}
