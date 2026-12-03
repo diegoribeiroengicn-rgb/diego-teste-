@@ -391,8 +391,10 @@ function abaAlertas(ctx: Ctx, rel: RelatorioGeral, cats: RelatorioCategoria[], c
       linhas.push([...cc, g.possivelmenteSuperada ? "POSSIVELMENTE_SUPERADA" : "SEM_AT", g.codigo, g.empresa, g.disciplina, "—",
         g.possivelmenteSuperada ? `Análise sem N° AT (${g.submissoes.length}) possivelmente superada pela AT ${g.superadaPor}, posterior no mesmo código e disciplina.` : `Análise sem N° AT (${g.submissoes.length} submissão(ões)); status da última: ${g.statusAtual}.`]);
     }
-    for (const at of cat.emAnalise) {
-      linhas.push([...cc, "EM_ANALISE", at.codigo, at.empresa, at.disciplina, at.numAt, "AT sem submissão com resultado: somente em análise/hold — fora dos totais de liberação."]);
+    for (const at of cat.atsSemSubmissaoValida) {
+      const emAnalise = at.submissoes.some((x) => x.classe === "PENDENTE");
+      linhas.push([...cc, emAnalise ? "EM_ANALISE" : "SEM_SUBMISSAO_VALIDA", at.codigo, at.empresa, at.disciplina, at.numAt,
+        emAnalise ? "AT somente em análise/hold — lista à parte, fora das contagens de liberação." : "AT só com submissões canceladas/obsoletas — fora das contagens."]);
     }
     for (const a of cat.alertas) linhas.push([...cc, a.tipo, a.codigo, a.empresa, a.disciplina, a.at || "—", a.descricao]);
     for (const { at, flag } of cat.inconsistencias.filter((i) => i.flag.severidade === "ERRO")) {

@@ -156,6 +156,8 @@ function assinatura(s: Submissao): string {
 
 export type ResultadoConsolidacao = {
   ats: AtConsolidada[];
+  /** ATs sem nenhuma submissão válida (só em análise/hold, canceladas ou obsoletas) — fora das contagens. */
+  atsSemSubmissaoValida: AtConsolidada[];
   semAt: GrupoSemAt[];
   normalizacoes: Normalizacao[];
   alertas: Alerta[];
@@ -201,6 +203,9 @@ export function consolidar(linhas: LinhaBase[], categoria: Categoria): Resultado
         linhaId: s.id, linhaPlanilha: s.item, codigo: s.codigo as string, disciplina: limpar(s.disciplina),
         valorOriginal: original, atNorm: r.atNorm, regra: r.regra, motivo: r.motivo,
       });
+      if (r.regra === "ano_fora_do_padrao") {
+        alertas.push({ tipo: "AT_ANO_ATIPICO", codigo: s.codigo as string, empresa: limpar(s.empresa), disciplina: limpar(s.disciplina), at: original, descricao: `${r.motivo}.` });
+      }
       if (r.regra === "sem_vinculo" || r.regra === "sem_codigo") {
         alertas.push({ tipo: "AT_SEM_VINCULO", codigo: s.codigo as string, empresa: limpar(s.empresa), disciplina: limpar(s.disciplina), at: original, descricao: `${r.motivo} — tratada como análise sem N° AT.` });
       }
@@ -333,7 +338,9 @@ export function consolidar(linhas: LinhaBase[], categoria: Categoria): Resultado
   }
   semAt.sort((a, b) => a.codigo.localeCompare(b.codigo) || a.disciplina.localeCompare(b.disciplina) || a.obra.localeCompare(b.obra));
 
-  return { ats, semAt, normalizacoes, alertas, linhasPorCodigo };
+  const atsSemSubmissaoValida = ats.filter((a) => a.ultima === null && !a.flags.some((f) => f.tipo === "STATUS_INDEFINIDO"));
+  const atsComResultado = ats.filter((a) => !atsSemSubmissaoValida.includes(a));
+  return { ats: atsComResultado, atsSemSubmissaoValida, semAt, normalizacoes, alertas, linhasPorCodigo };
 }
 
 // ---------------------------------------------------------------- filtros
@@ -496,7 +503,10 @@ export type RelatorioCategoria = {
   porDisciplina: GrupoResumo[];
   porTipo: GrupoResumo[];
   naoLiberadas: AtConsolidada[];
+  /** ATs só com submissões em análise/hold (lista à parte, fora das contagens). */
   emAnalise: AtConsolidada[];
+  /** ATs sem nenhuma submissão válida, incluindo as só canceladas/obsoletas. */
+  atsSemSubmissaoValida: AtConsolidada[];
   inconsistencias: { at: AtConsolidada; flag: Inconsistencia }[];
   normalizacoes: Normalizacao[];
   alertas: Alerta[];
@@ -530,6 +540,18 @@ export function montarRelatorioCategoria(linhas: LinhaBase[], categoria: Categor
     });
   }
 
+  // código com mais de um nome de empresa na base — explica "empresas > códigos"
+  const nomesPorCodigo = new Map<string, Map<string, string>>();
+  for (const a of ats) {
+    const m = nomesPorCodigo.get(a.codigo) ?? new Map<string, string>();
+    if (norm(a.empresa)) m.set(norm(a.empresa), a.empresa);
+    nomesPorCodigo.set(a.codigo, m);
+  }
+  const alertasFinais = [...consol.alertas];
+  for (const [cod, nomes] of nomesPorCodigo) {
+    if (nomes.size > 1) alertasFinais.push({ tipo: "CODIGO_COM_VARIAS_EMPRESAS", codigo: cod, empresa: [...nomes.values()].join(" / "), disciplina: "", at: "", descricao: `O código ${cod} aparece com ${nomes.size} nomes diferentes na base (${[...nomes.values()].join("; ")}); cada nome conta como uma empresa.` });
+  }
+
   const inconsistencias = ats.flatMap((at) => at.flags.filter((f) => f.severidade !== "INFO" || f.tipo === "REENVIO_PENDENTE").map((flag) => ({ at, flag })));
   const resumo = resumoGeral(ats, solicitados);
   return {
@@ -542,10 +564,11 @@ export function montarRelatorioCategoria(linhas: LinhaBase[], categoria: Categor
     porDisciplina: agruparDisciplinas(ats),
     porTipo: agruparPor(ats, (a) => norm(a.tipo), (a) => a.tipo || "(não informado)"),
     naoLiberadas: ats.filter((a) => a.statusAtual === "NÃO LIBERADA"),
-    emAnalise: ats.filter((a) => a.statusAtual === "SEM RESULTADO" && a.submissoes.some((s) => s.classe === "PENDENTE")),
+    emAnalise: consol.atsSemSubmissaoValida.filter((a) => a.submissoes.some((s) => s.classe === "PENDENTE")),
+    atsSemSubmissaoValida: consol.atsSemSubmissaoValida,
     inconsistencias,
     normalizacoes: consol.normalizacoes,
-    alertas: consol.alertas,
+    alertas: alertasFinais,
     linhasPorCodigo: consol.linhasPorCodigo,
     codigosSolicitados: solicitados,
     totalLinhasLidas: permitidas.length,

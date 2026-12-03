@@ -170,7 +170,7 @@ export function SecaoCategoria({ cat, titulo }: { cat: RelatorioCategoria; titul
         <Cartao titulo="Liberadas" valor={`${c.liberada} · ${pct(pctResultado(c.liberada, c))}`} cor={COR.liberada} />
         <Cartao titulo="Liberadas c/ restrição" valor={`${c.restricao} · ${pct(pctResultado(c.restricao, c))}`} cor="#A16207" />
         <Cartao titulo="Não liberadas" valor={`${c.naoLiberada} · ${pct(pctResultado(c.naoLiberada, c))}`} cor={COR.naoLiberada} />
-        <Cartao titulo="A conferir / sem resultado" valor={`${c.aConferir} / ${c.semResultado}`} />
+        <Cartao titulo="ATs sem submissão válida (à parte)" valor={cat.atsSemSubmissaoValida.length} />
         <Cartao titulo="Análises sem Nº de AT (à parte)" valor={cat.resumoSemAt.total} />
         <Cartao titulo="Registros p/ conferência" valor={erros} />
       </div>
@@ -184,14 +184,14 @@ export function SecaoCategoria({ cat, titulo }: { cat: RelatorioCategoria; titul
       <TabelaAts titulo="ATs que permanecem não liberadas" ats={cat.naoLiberadas} />
       <TabelaAts titulo="Relatório completo — situação atual de cada AT" ats={cat.ats} />
       <TabelaSemAt grupos={cat.semAt} />
-      {(cat.normalizacoes.length > 0 || cat.alertas.length > 0 || cat.emAnalise.length > 0) && (
+      {(cat.normalizacoes.length > 0 || cat.alertas.length > 0 || cat.atsSemSubmissaoValida.length > 0) && (
         <details className="rounded-2xl border border-(--color-border) bg-(--color-surface-1) p-4 text-xs">
           <summary className="cursor-pointer text-sm font-semibold text-(--color-text)">
-            Alertas e códigos normalizados ({cat.alertas.length + cat.emAnalise.length} alertas · {cat.normalizacoes.filter((n) => n.atNorm).length} códigos normalizados)
+            Alertas e códigos normalizados ({cat.alertas.length + cat.atsSemSubmissaoValida.length} alertas · {cat.normalizacoes.filter((n) => n.atNorm).length} códigos normalizados)
           </summary>
           <ul className="mt-2 space-y-1 text-(--color-text-weak)">
             {cat.normalizacoes.filter((n) => n.atNorm).map((n) => <li key={`n${n.linhaId}`}>Normalizado: {n.codigo} “{n.valorOriginal}” → {n.atNorm}</li>)}
-            {cat.emAnalise.map((a) => <li key={`e${a.chave}`}>Em análise (sem resultado): {a.codigo} AT {a.numAt} — {a.disciplina}</li>)}
+            {cat.atsSemSubmissaoValida.map((a) => <li key={`e${a.chave}`}>{a.submissoes.some((x) => x.classe === "PENDENTE") ? "Em análise" : "Só canceladas/obsoletas"} (fora das contagens): {a.codigo} AT {a.numAt} — {a.disciplina}</li>)}
             {cat.alertas.map((a, i) => <li key={`a${i}`}>{a.codigo} · {a.descricao}</li>)}
           </ul>
           <p className="mt-2 text-(--color-text-dim)">A lista completa está no Excel (abas “Alertas” e “Códigos normalizados”).</p>

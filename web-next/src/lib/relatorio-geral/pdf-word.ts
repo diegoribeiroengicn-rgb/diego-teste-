@@ -41,7 +41,7 @@ function indicadores(cat: RelatorioCategoria): [string, string][] {
     ["ATs liberadas", `${c.liberada} (${pctTxt(pctResultado(c.liberada, c))})`],
     ["ATs liberadas com restrição", `${c.restricao} (${pctTxt(pctResultado(c.restricao, c))})`],
     ["ATs não liberadas", `${c.naoLiberada} (${pctTxt(pctResultado(c.naoLiberada, c))})`],
-    ["ATs a conferir / sem resultado", `${c.aConferir} / ${c.semResultado}`],
+    ["ATs sem submissão válida (à parte)", String(cat.atsSemSubmissaoValida.length)],
     [`% liberadas (c/ e s/ restrição) — ${ent}`, pctTxt(c.pctLiberacao)],
     ["Análises sem Nº de AT (fora dos totais)", String(cat.resumoSemAt.total)],
   ];
