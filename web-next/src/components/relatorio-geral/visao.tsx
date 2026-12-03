@@ -129,22 +129,22 @@ export function TabelaSemAt({ grupos }: { grupos: GrupoSemAt[] }) {
   return (
     <div className="overflow-x-auto rounded-2xl border border-(--color-border) bg-(--color-surface-1)">
       <h3 className="px-4 pt-4 text-sm font-semibold text-(--color-text)">Análises sem N° AT <span className="font-normal text-(--color-text-dim)">({grupos.length} grupos — fora das ATs e dos totais)</span></h3>
-      <p className="px-4 pt-1 text-xs text-(--color-text-dim)">Agrupadas por Código + Disciplina + Obra, com o status da última submissão do grupo.</p>
+      <p className="px-4 pt-1 text-xs text-(--color-text-dim)">Agrupadas por Código + Disciplina + Obra, com o status da última submissão do grupo. ART/RRT normalmente não tem N° AT — aparece aqui só para consulta, sem alerta.</p>
       <table className="mt-2 w-full text-left text-xs">
         <thead className="text-(--color-text-weak)"><tr>
-          <th className="px-4 py-2 font-medium">Código</th><th className="px-2 py-2 font-medium">Empresa</th><th className="px-2 py-2 font-medium">Disciplina</th><th className="px-2 py-2 font-medium">Obra</th>
+          <th className="px-4 py-2 font-medium">Natureza</th><th className="px-2 py-2 font-medium">Código</th><th className="px-2 py-2 font-medium">Empresa</th><th className="px-2 py-2 font-medium">Disciplina</th><th className="px-2 py-2 font-medium">Obra</th>
           <th className="px-2 py-2 text-right font-medium">Análises</th><th className="px-2 py-2 font-medium">Última solicitação</th><th className="px-2 py-2 font-medium">Status</th><th className="px-4 py-2 font-medium">Observação</th>
         </tr></thead>
         <tbody>
           {grupos.slice(0, 120).map((g) => (
             <tr key={g.chave} className="border-t border-(--color-border)">
-              <td className="px-4 py-1.5 font-medium text-(--color-text)">{g.codigo}</td><td className="px-2">{g.empresa}</td><td className="px-2">{g.disciplina}</td>
+              <td className="px-4 py-1.5">{g.art ? "ART/RRT" : "Análise"}</td><td className="px-2 font-medium text-(--color-text)">{g.codigo}</td><td className="px-2">{g.empresa}</td><td className="px-2">{g.disciplina}</td>
               <td className="max-w-56 truncate px-2" title={g.obra}>{g.obra || "—"}</td><td className="px-2 text-right tabular-nums">{g.submissoes.length}</td>
               <td className="px-2 tabular-nums">{fmtData(g.dataSolicitacaoUltima)}</td><td className="px-2"><PillStatus s={g.statusAtual} /></td>
               <td className="px-4 text-(--color-text-dim)">{g.possivelmenteSuperada ? `possivelmente superada pela AT ${g.superadaPor}` : g.motivos.join("; ")}</td>
             </tr>
           ))}
-          {grupos.length === 0 && <tr><td colSpan={8} className="px-4 py-3 text-(--color-text-dim)">Nenhuma análise sem N° AT.</td></tr>}
+          {grupos.length === 0 && <tr><td colSpan={9} className="px-4 py-3 text-(--color-text-dim)">Nenhuma análise sem N° AT.</td></tr>}
         </tbody>
       </table>
       {grupos.length > 120 && <p className="px-4 py-2 text-xs text-(--color-text-dim)">Exibindo 120 de {grupos.length}; o Excel traz todos.</p>}

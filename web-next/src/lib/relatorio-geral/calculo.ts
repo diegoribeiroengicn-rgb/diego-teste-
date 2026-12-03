@@ -106,7 +106,9 @@ export type GrupoSemAt = {
   statusAtual: StatusAt;
   dataSolicitacaoUltima: string | null;
   dataAnaliseUltima: string | null;
-  /** Há AT numerada posterior do mesmo código + disciplina. */
+  /** ART/RRT normalmente não tem N° AT — não é pendência nem alerta. */
+  art: boolean;
+  /** Há AT numerada posterior do mesmo código + disciplina (nunca para ART/RRT). */
   possivelmenteSuperada: boolean;
   superadaPor: string | null;
   motivos: string[];
@@ -347,23 +349,25 @@ export function consolidar(linhas: LinhaBase[], categoria: Categoria): Resultado
     const ultima = validasG.length ? validasG[validasG.length - 1] : null;
     const ref = ultima ?? subs[subs.length - 1];
     const dataRef = ref.data_solicitacao ?? "";
-    const posterior = ats.filter((a) => a.codigo === ref.codigo && norm(a.disciplina) === norm(ref.disciplina)
+    const art = /^ART/.test(norm(ref.disciplina));
+    const posterior = art ? [] : ats.filter((a) => a.codigo === ref.codigo && norm(a.disciplina) === norm(ref.disciplina)
       && (a.submissoes[a.submissoes.length - 1]?.data_solicitacao ?? "") > dataRef);
     const motivos: string[] = [];
     const rawAt = limpar(ref.num_at);
-    motivos.push(rawAt === "" || /^[*\-–—.\s0]+$/.test(rawAt) ? "sem N° AT na planilha" : `N° AT "${rawAt}" sem vínculo seguro`);
+    motivos.push(art ? "ART/RRT: normalmente não tem N° AT" : rawAt === "" || /^[*\-–—.\s0]+$/.test(rawAt) ? "sem N° AT na planilha" : `N° AT "${rawAt}" sem vínculo seguro`);
     semAt.push({
       chave, categoria,
       codigo: ref.codigo as string, empresa: limpar(ref.empresa), disciplina: limpar(ref.disciplina), obra: limpar(ref.obra),
       submissoes: subs, ultima,
       statusAtual: ultima ? (ultima.statusFinal as StatusFinal) : "SEM RESULTADO",
       dataSolicitacaoUltima: ref.data_solicitacao, dataAnaliseUltima: ref.data_analise,
+      art,
       possivelmenteSuperada: posterior.length > 0,
       superadaPor: posterior.length ? posterior[posterior.length - 1].numAt : null,
       motivos,
     });
   }
-  semAt.sort((a, b) => a.codigo.localeCompare(b.codigo) || a.disciplina.localeCompare(b.disciplina) || a.obra.localeCompare(b.obra));
+  semAt.sort((a, b) => Number(a.art) - Number(b.art) || a.codigo.localeCompare(b.codigo) || a.disciplina.localeCompare(b.disciplina) || a.obra.localeCompare(b.obra));
 
   const atsSemSubmissaoValida = ats.filter((a) => a.ultima === null && !a.flags.some((f) => f.tipo === "STATUS_INDEFINIDO"));
   const atsComResultado = ats.filter((a) => !atsSemSubmissaoValida.includes(a));

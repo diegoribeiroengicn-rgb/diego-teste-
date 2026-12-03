@@ -58,11 +58,11 @@ const linhaAt = (at: AtConsolidada) => ({
 const COLUNAS_AT = ["Código", "Empresa", "Disciplina", "AT", "Solicitação (última)", "Análise (última)", "Status"];
 
 const linhaSemAt = (g: GrupoSemAt) => ({
-  "Código": g.codigo, "Empresa": g.empresa, "Disciplina": g.disciplina, "Obra": g.obra || "—", "Análises": g.submissoes.length,
+  "Natureza": g.art ? "ART/RRT" : "Análise", "Código": g.codigo, "Empresa": g.empresa, "Disciplina": g.disciplina, "Obra": g.obra || "—", "Análises": g.submissoes.length,
   "Solicitação (última)": fmtData(g.dataSolicitacaoUltima), "Status": g.statusAtual,
-  "Observação": g.possivelmenteSuperada ? `possivelmente superada pela AT ${g.superadaPor}` : "sem N° AT",
+  "Observação": g.art ? "ART/RRT: normalmente sem N° AT" : g.possivelmenteSuperada ? `possivelmente superada pela AT ${g.superadaPor}` : "sem N° AT",
 });
-const COLUNAS_SEM_AT = ["Código", "Empresa", "Disciplina", "Obra", "Análises", "Solicitação (última)", "Status", "Observação"];
+const COLUNAS_SEM_AT = ["Natureza", "Código", "Empresa", "Disciplina", "Obra", "Análises", "Solicitação (última)", "Status", "Observação"];
 
 // ---------------------------------------------------------------- PDF
 
