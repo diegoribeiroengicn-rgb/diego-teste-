@@ -94,20 +94,23 @@ function formatarStatus(ws: ExcelJS.Worksheet, colunaLetra: string, primeira: nu
 
 const SUBTITULO = (rel: RelatorioGeral) => {
   const f = rel.filtros;
+  const escopo = rel.modalidade === "PRESTADORES" ? [f.codigos?.length ? `Prestadores (códigos): ${f.codigos.join(", ")}` : "Prestadores: todos"]
+    : rel.modalidade === "CESSIONARIOS" ? ["Cessionários: todos os da base"]
+      : [f.codigos?.length ? `Prestadores (códigos): ${f.codigos.join(", ")}` : "Prestadores: todos", "Cessionários: todos os da base"];
   const partes = [
-    f.codigos?.length ? `Códigos: ${f.codigos.join(", ")}` : null,
+    ...escopo,
     f.de || f.ate ? `Período (última submissão): ${f.de ?? "…"} a ${f.ate ?? "…"}` : null,
     f.empresa ? `Empresa: ${f.empresa}` : null, f.obra ? `Obra/projeto: ${f.obra}` : null,
     f.disciplina ? `Disciplina: ${f.disciplina}` : null, f.situacao ? `Situação: ${f.situacao}` : null, f.tipo ? `Tipo: ${f.tipo}` : null,
   ].filter(Boolean);
-  return `Gerado em ${new Date(rel.geradoEm).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })} · ${partes.length ? partes.join(" · ") : "sem filtros adicionais"} · Fonte: base oficial importada das planilhas (PROJ_PREST / PROJ_CESS), sem alteração.`;
+  return `Gerado em ${new Date(rel.geradoEm).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })} · ${partes.join(" · ")} · Fonte: base oficial importada das planilhas (PROJ_PREST / PROJ_CESS), sem alteração.`;
 };
 
 function textoConferencia(at: AtConsolidada): string {
   return at.flags.filter((f) => f.severidade !== "INFO" || f.tipo === "REENVIO_PENDENTE").map((f) => `${f.tipo}: ${f.descricao}`).join(" | ");
 }
 
-const rotuloAt = (at: AtConsolidada) => at.numAt ?? "SEM AT";
+const rotuloAt = (at: AtConsolidada) => at.numAt;
 
 // ------------------------------------------------------------- abas por categoria
 
@@ -120,17 +123,16 @@ const ROTULOS: Record<"PRESTADOR" | "CESSIONARIO", Rotulos> = {
 function abaCompleta(ctx: Ctx, nome: string, titulo: string, rel: RelatorioGeral, cat: RelatorioCategoria, comCategoria: boolean) {
   const r = ROTULOS[cat.categoria];
   const colunas = [
-    ...(comCategoria ? ["Categoria"] : []), r.entidade, r.empresa, r.obra, "Projeto (PEP)", "Tipo", "Disciplina", "Código AT",
-    "Nº submissões", "Última submissão válida", "Status atual", "Reenvio pendente", "Conferência",
+    ...(comCategoria ? ["Categoria"] : []), r.entidade, r.empresa, r.obra, "Projeto (PEP)", "Tipo", "Disciplina (última)", "Código AT",
+    "Nº submissões", "Data de solicitação (última)", "Data de análise (última)", "Status atual", "Reenvio pendente", "Conferência",
   ];
   const ws = novaPlanilha(ctx, nome, titulo, SUBTITULO(rel), colunas.map((c) => (c === "Conferência" ? 60 : c === r.empresa || c === r.obra ? 34 : c.length > 14 ? 20 : 15)));
   const linhas: Valor[][] = cat.ats.map((at) => [
     ...(comCategoria ? [r.nomeCurto] : []),
     at.codigo, at.empresa, at.obra || NAO_INFORMADO, at.projeto || "—", at.tipo || "—", at.disciplina, rotuloAt(at),
-    at.submissoes.length, dataExcel(at.dataUltima), at.statusAtual, at.pendenteAposUltima ? "Sim" : "Não", textoConferencia(at),
+    at.submissoes.length, dataExcel(at.dataSolicitacaoUltima), dataExcel(at.dataAnaliseUltima), at.statusAtual, at.pendenteAposUltima ? "Sim" : "Não", textoConferencia(at),
   ]);
-  const idxData = colunas.indexOf("Última submissão válida") + 1;
-  const t = addTabela(ctx, ws, 4, colunas, linhas, { formatos: { [idxData]: "dd/mm/yyyy" } });
+  const t = addTabela(ctx, ws, 4, colunas, linhas, { formatos: { [colunas.indexOf("Data de solicitação (última)") + 1]: "dd/mm/yyyy", [colunas.indexOf("Data de análise (última)") + 1]: "dd/mm/yyyy" } });
   formatarStatus(ws, colLetra(colunas.indexOf("Status atual") + 1), t.primeira, t.ultima);
   ws.views = [{ state: "frozen", ySplit: 4, showGridLines: false }];
   return ws;
@@ -197,11 +199,12 @@ function abaResumoGerencial(ctx: Ctx, nome: string, titulo: string, rel: Relator
   const ws = novaPlanilha(ctx, nome, titulo, SUBTITULO(rel), [44, 16, 16, 16, 16, 16, 16, 16]);
   const c = cat.resumo.contagem;
   const base = 4;
-  const itens: [string, number][] = [
-    [`${r.nomeCurto} analisados (códigos)`, cat.resumo.entidades],
-    ["Empresas", cat.resumo.empresas],
-    [cat.categoria === "PRESTADOR" ? "Obras/Projetos" : "Empreendimentos (campo existe só em parte da base)", cat.resumo.obras],
-    ["Projetos (PEP informado)", cat.resumo.projetos],
+  const itens: [string, number | string][] = [
+    ...(cat.codigosSolicitados.length ? [[`${r.nomeCurto} solicitados (códigos)`, cat.resumo.entidadesSolicitadas] as [string, number]] : []),
+    [`${r.nomeCurto} com AT numerada (códigos)`, cat.resumo.entidades],
+    ["Empresas (nomes distintos)", cat.resumo.empresas],
+    [cat.categoria === "PRESTADOR" ? "Obras/projetos (Obra de Referência da última submissão de cada AT)" : "Empreendimentos", cat.resumo.obras ?? "n/a"],
+    ["Projetos (PEP informado)", cat.resumo.projetos ?? "n/a"],
   ];
   const kpi: Valor[][] = itens.map(([k, v]) => [k, v, null]);
   const linhaTotal = base + 1 + kpi.length + 1; // linha de "ATs analisadas"
@@ -256,7 +259,7 @@ function abaResumoGerencial(ctx: Ctx, nome: string, titulo: string, rel: Relator
 function abaResumoIndividual(ctx: Ctx, nome: string, titulo: string, rel: RelatorioGeral, cat: RelatorioCategoria) {
   const r = ROTULOS[cat.categoria];
   const ws = novaPlanilha(ctx, nome, titulo, SUBTITULO(rel), [46, 16, 16, 16, 16, 16, 16, 16]);
-  const itens = cat.porEntidade.map((g) => ({ rotulo: g.rotulo, c: g.contagem }));
+  const itens = cat.porEntidade.map((g) => ({ rotulo: g.nota ? `${g.rotulo} (${g.nota})` : g.rotulo, c: g.contagem }));
   const t = tabelaStatus(ctx, ws, 4, `${r.entidade} — ${r.empresa}`, itens);
   graficoStatusEmpilhado(ctx, ws, `ATs por ${r.nomeCurto.toLowerCase().replace(/s$/, "")} e situação`, t, 4, 0);
 
@@ -267,7 +270,7 @@ function abaResumoIndividual(ctx: Ctx, nome: string, titulo: string, rel: Relato
   const longo: Valor[][] = [];
   cat.porEntidade.forEach((g) => {
     for (const [disciplina, c] of Object.entries(g.porDisciplina)) {
-      longo.push([g.rotulo, disciplina, c.liberada, c.restricao, c.naoLiberada, c.aConferir, c.semResultado, c.total, c.pctLiberacao / 100]);
+      longo.push([g.nota ? `${g.rotulo} (${g.nota})` : g.rotulo, disciplina, c.liberada, c.restricao, c.naoLiberada, c.aConferir, c.semResultado, c.total, c.pctLiberacao / 100]);
     }
   });
   addTabela(ctx, ws, linhaDet, [r.entidade + " — " + r.empresa, "Disciplina", "Liberada", "Liberada c/ restrição", "Não liberada", "A conferir", "Sem resultado", "Total", "% liberadas (sobre ATs com resultado)"], longo, { formatos: { 9: "0.0%" } });
@@ -277,23 +280,23 @@ function abaResumoIndividual(ctx: Ctx, nome: string, titulo: string, rel: Relato
 
 function abaNaoLiberadas(ctx: Ctx, nome: string, titulo: string, rel: RelatorioGeral, itens: { cat: RelatorioCategoria; at: AtConsolidada }[], comCategoria: boolean) {
   const colunas = [
-    ...(comCategoria ? ["Categoria"] : []), "Código", "Empresa", "Obra/Empreendimento", "Disciplina", "Código AT", "Última submissão", "Revisão", "Status atual", "Conferência",
+    ...(comCategoria ? ["Categoria"] : []), "Código", "Empresa", "Obra/Empreendimento", "Disciplina (última)", "Código AT", "Data de solicitação (última)", "Data de análise (última)", "Revisão", "Status atual", "Conferência",
   ];
   const ws = novaPlanilha(ctx, nome, titulo, SUBTITULO(rel), colunas.map((c) => (c === "Conferência" ? 60 : c === "Empresa" || c === "Obra/Empreendimento" ? 34 : 16)));
   const linhas: Valor[][] = itens.map(({ cat, at }) => [
     ...(comCategoria ? [ROTULOS[cat.categoria].nomeCurto] : []),
     at.codigo, at.empresa, at.obra || NAO_INFORMADO, at.disciplina, rotuloAt(at),
-    dataExcel(at.dataUltima ?? at.submissoes[at.submissoes.length - 1]?.data_solicitacao ?? null),
-    at.ultima?.revisao ?? at.submissoes[at.submissoes.length - 1]?.revisao ?? null, at.statusAtual, textoConferencia(at),
+    dataExcel(at.dataSolicitacaoUltima), dataExcel(at.dataAnaliseUltima),
+    at.ultima?.revisao ?? null, at.statusAtual, textoConferencia(at),
   ]);
-  const t = addTabela(ctx, ws, 4, colunas, linhas, { formatos: { [colunas.indexOf("Última submissão") + 1]: "dd/mm/yyyy" } });
+  const t = addTabela(ctx, ws, 4, colunas, linhas, { formatos: { [colunas.indexOf("Data de solicitação (última)") + 1]: "dd/mm/yyyy", [colunas.indexOf("Data de análise (última)") + 1]: "dd/mm/yyyy" } });
   formatarStatus(ws, colLetra(colunas.indexOf("Status atual") + 1), t.primeira, t.ultima);
   ws.views = [{ state: "frozen", ySplit: 4, showGridLines: false }];
 }
 
 function abaHistorico(ctx: Ctx, nome: string, titulo: string, rel: RelatorioGeral, cats: RelatorioCategoria[], comCategoria: boolean) {
   const colunas = [
-    ...(comCategoria ? ["Categoria"] : []), "Código", "Empresa", "Disciplina", "Código AT", "Ord.", "Revisão", "Rev. AT",
+    ...(comCategoria ? ["Categoria"] : []), "Código", "Empresa", "Disciplina (da submissão)", "Código AT", "Ord.", "Revisão", "Rev. AT",
     "Data solicitação", "Data análise", "Status na planilha", "Tratamento", "Status atual da AT", "ID no sistema", "Item",
   ];
   const ws = novaPlanilha(ctx, nome, titulo, SUBTITULO(rel), colunas.map((c) => (c === "Empresa" ? 32 : c === "Tratamento" ? 30 : 15)));
@@ -308,14 +311,14 @@ function abaHistorico(ctx: Ctx, nome: string, titulo: string, rel: RelatorioGera
               : s.classe === "DESCONSIDERADA" ? "Desconsiderada (cancelada/obsoleta)" : "Status não reconhecido";
         linhas.push([
           ...(comCategoria ? [ROTULOS[cat.categoria].nomeCurto] : []),
-          at.codigo, at.empresa, at.disciplina, rotuloAt(at), i + 1, s.revisao, s.revisao_at,
+          at.codigo, at.empresa, s.disciplina ?? "", rotuloAt(at), i + 1, s.revisao, s.revisao_at,
           dataExcel(s.data_solicitacao), dataExcel(s.data_analise), s.status_analise ?? "", tratamento, at.statusAtual, s.id, s.item,
         ]);
       });
       for (const d of at.duplicadas) {
         linhas.push([
           ...(comCategoria ? [ROTULOS[cat.categoria].nomeCurto] : []),
-          at.codigo, at.empresa, at.disciplina, rotuloAt(at), "—", d.revisao, d.revisao_at,
+          at.codigo, at.empresa, d.disciplina ?? "", rotuloAt(at), "—", d.revisao, d.revisao_at,
           dataExcel(d.data_solicitacao), dataExcel(d.data_analise), d.status_analise ?? "", `Cópia idêntica do ID ${d.duplicadaDe} (não conta)`, at.statusAtual, d.id, d.item,
         ]);
       }
@@ -348,11 +351,63 @@ function abaInconsistencias(ctx: Ctx, nome: string, titulo: string, rel: Relator
   ws.views = [{ state: "frozen", ySplit: 4, showGridLines: false }];
 }
 
+function abaSemAt(ctx: Ctx, nome: string, titulo: string, rel: RelatorioGeral, cats: RelatorioCategoria[], comCategoria: boolean) {
+  const colunas = [
+    ...(comCategoria ? ["Categoria"] : []), "Código", "Empresa", "Disciplina", "Obra", "Nº de análises", "Data de solicitação (última)",
+    "Data de análise (última)", "Status da última submissão", "Possivelmente superada", "Observação",
+  ];
+  const ws = novaPlanilha(ctx, nome, titulo, SUBTITULO(rel), colunas.map((c) => (c === "Observação" ? 60 : c === "Empresa" || c === "Obra" ? 34 : 17)));
+  const linhas: Valor[][] = cats.flatMap((cat) => cat.semAt.map((g): Valor[] => [
+    ...(comCategoria ? [ROTULOS[cat.categoria].nomeCurto] : []),
+    g.codigo, g.empresa, g.disciplina, g.obra || NAO_INFORMADO, g.submissoes.length, dataExcel(g.dataSolicitacaoUltima), dataExcel(g.dataAnaliseUltima),
+    g.statusAtual, g.possivelmenteSuperada ? `Sim — há AT posterior (${g.superadaPor})` : "Não", g.motivos.join("; "),
+  ]));
+  ws.getCell(3, 1).value = "Análises sem Nº de AT válido ficam fora das ATs e dos totais: um registro por Código + Disciplina + Obra, com o status da última submissão do grupo.";
+  ws.getCell(3, 1).font = { italic: true, color: { argb: "FF64748B" } };
+  const t = addTabela(ctx, ws, 5, colunas, linhas);
+  formatarStatus(ws, colLetra(colunas.indexOf("Status da última submissão") + 1), t.primeira, t.ultima);
+  ws.views = [{ state: "frozen", ySplit: 5, showGridLines: false }];
+}
+
+function abaNormalizados(ctx: Ctx, rel: RelatorioGeral, cats: RelatorioCategoria[], comCategoria: boolean) {
+  const colunas = [...(comCategoria ? ["Categoria"] : []), "Linha na planilha (Item)", "Código", "Disciplina", "Valor original", "Código de AT usado", "Regra", "Observação"];
+  const ws = novaPlanilha(ctx, "Códigos normalizados", "Códigos de AT normalizados (só no código — a planilha não é alterada)", SUBTITULO(rel), colunas.map((c) => (c === "Observação" ? 70 : 20)));
+  const regra: Record<string, string> = { formato: "Formato corrigido (zeros/prefixo)", ano_invalido: "Ano inválido → vínculo seguro", sem_vinculo: "Sem vínculo seguro (não vinculada)", sem_codigo: "Formato não reconhecido" };
+  const linhas: Valor[][] = cats.flatMap((cat) => cat.normalizacoes.map((x): Valor[] => [
+    ...(comCategoria ? [ROTULOS[cat.categoria].nomeCurto] : []),
+    x.linhaPlanilha, x.codigo, x.disciplina, x.valorOriginal, x.atNorm ?? "— (sem código de AT)", regra[x.regra] ?? x.regra, x.motivo ?? "",
+  ]));
+  addTabela(ctx, ws, 4, colunas, linhas);
+  ws.views = [{ state: "frozen", ySplit: 4, showGridLines: false }];
+}
+
+function abaAlertas(ctx: Ctx, rel: RelatorioGeral, cats: RelatorioCategoria[], comCategoria: boolean) {
+  const colunas = [...(comCategoria ? ["Categoria"] : []), "Tipo", "Código", "Empresa", "Disciplina", "Código AT", "Descrição"];
+  const ws = novaPlanilha(ctx, "Alertas", "Alertas — análises sem AT, possivelmente superadas, em análise e dados a corrigir", SUBTITULO(rel), colunas.map((c) => (c === "Descrição" ? 100 : c === "Empresa" ? 30 : 18)));
+  const linhas: Valor[][] = [];
+  for (const cat of cats) {
+    const cc = comCategoria ? [ROTULOS[cat.categoria].nomeCurto] : [];
+    for (const g of cat.semAt) {
+      linhas.push([...cc, g.possivelmenteSuperada ? "POSSIVELMENTE_SUPERADA" : "SEM_AT", g.codigo, g.empresa, g.disciplina, "—",
+        g.possivelmenteSuperada ? `Análise sem N° AT (${g.submissoes.length}) possivelmente superada pela AT ${g.superadaPor}, posterior no mesmo código e disciplina.` : `Análise sem N° AT (${g.submissoes.length} submissão(ões)); status da última: ${g.statusAtual}.`]);
+    }
+    for (const at of cat.emAnalise) {
+      linhas.push([...cc, "EM_ANALISE", at.codigo, at.empresa, at.disciplina, at.numAt, "AT sem submissão com resultado: somente em análise/hold — fora dos totais de liberação."]);
+    }
+    for (const a of cat.alertas) linhas.push([...cc, a.tipo, a.codigo, a.empresa, a.disciplina, a.at || "—", a.descricao]);
+    for (const { at, flag } of cat.inconsistencias.filter((i) => i.flag.severidade === "ERRO")) {
+      linhas.push([...cc, flag.tipo, at.codigo, at.empresa, at.disciplina, at.numAt, flag.descricao]);
+    }
+  }
+  addTabela(ctx, ws, 4, colunas, linhas);
+  ws.views = [{ state: "frozen", ySplit: 4, showGridLines: false }];
+}
+
 // ------------------------------------------------------------- consolidado
 
 function abaVisaoGeral(ctx: Ctx, rel: RelatorioGeral, p: RelatorioCategoria, c: RelatorioCategoria) {
   const ws = novaPlanilha(ctx, "Visão geral", "Relatório Consolidado — Prestadores + Cessionários", SUBTITULO(rel), [52, 16, 16, 16, 4]);
-  const empresasGlobais = new Set([...p.comAt, ...c.comAt].map((a) => semAcento(a.empresa) ?? "").filter(Boolean)).size;
+  const empresasGlobais = new Set([...p.ats, ...c.ats].map((a) => semAcento(a.empresa) ?? "").filter(Boolean)).size;
   const pc = p.resumo.contagem;
   const cc = c.resumo.contagem;
   const base = 4;
@@ -361,8 +416,8 @@ function abaVisaoGeral(ctx: Ctx, rel: RelatorioGeral, p: RelatorioCategoria, c: 
     ["Prestadores analisados (códigos)", p.resumo.entidades, "—", "—"],
     ["Cessionários analisados (códigos)", "—", c.resumo.entidades, "—"],
     ["Empresas / cessionários (nomes distintos)", p.resumo.empresas, c.resumo.empresas, empresasGlobais],
-    ["Obras e empreendimentos (somados por categoria)", p.resumo.obras, c.resumo.obras, { formula: `B${L(3)}+C${L(3)}`, result: p.resumo.obras + c.resumo.obras }],
-    ["Projetos — PEP (somados por categoria)", p.resumo.projetos, c.resumo.projetos, { formula: `B${L(4)}+C${L(4)}`, result: p.resumo.projetos + c.resumo.projetos }],
+    ["Obras/empreendimentos (n/a = a base não traz o dado)", p.resumo.obras ?? "n/a", c.resumo.obras ?? "n/a", p.resumo.obras !== null && c.resumo.obras !== null ? p.resumo.obras + c.resumo.obras : "—"],
+    ["Projetos — PEP (n/a = a base não traz o dado)", p.resumo.projetos ?? "n/a", c.resumo.projetos ?? "n/a", p.resumo.projetos !== null && c.resumo.projetos !== null ? p.resumo.projetos + c.resumo.projetos : "—"],
     ["Total de ATs", { formula: `SUM(B${L(6)}:B${L(10)})`, result: pc.total }, { formula: `SUM(C${L(6)}:C${L(10)})`, result: cc.total }, { formula: `B${L(5)}+C${L(5)}`, result: pc.total + cc.total }],
     ["ATs liberadas", pc.liberada, cc.liberada, { formula: `B${L(6)}+C${L(6)}`, result: pc.liberada + cc.liberada }],
     ["ATs liberadas com restrição", pc.restricao, cc.restricao, { formula: `B${L(7)}+C${L(7)}`, result: pc.restricao + cc.restricao }],
@@ -417,7 +472,7 @@ function abaVisaoGeral(ctx: Ctx, rel: RelatorioGeral, p: RelatorioCategoria, c: 
 
 function abaResumoComparativo(ctx: Ctx, rel: RelatorioGeral, p: RelatorioCategoria, c: RelatorioCategoria) {
   const ws = novaPlanilha(ctx, "Resumo comparativo", "Resumo gerencial comparativo", SUBTITULO(rel), [46, 16, 16, 16, 16, 16, 16, 16]);
-  const todas = [...p.comAt, ...c.comAt];
+  const todas = [...p.ats, ...c.ats];
   const itens: LinhaStatus[] = [
     { rotulo: "Prestadores", c: p.resumo.contagem },
     { rotulo: "Cessionários", c: c.resumo.contagem },
@@ -434,7 +489,7 @@ function abaResumoComparativo(ctx: Ctx, rel: RelatorioGeral, p: RelatorioCategor
 
 function abaIndicadoresDisciplina(ctx: Ctx, rel: RelatorioGeral, p: RelatorioCategoria, c: RelatorioCategoria) {
   const ws = novaPlanilha(ctx, "Indicadores por disciplina", "Indicadores por disciplina — prestadores × cessionários", SUBTITULO(rel), [38, 18, 18, 14, 18, 18]);
-  const grupos = agruparDisciplinas([...p.comAt, ...c.comAt]);
+  const grupos = agruparDisciplinas([...p.ats, ...c.ats]);
   const chaves = new Map(grupos.map((g) => [g.chave, g.rotulo]));
   const cont = (cat: RelatorioCategoria, k: string) => cat.porDisciplina.find((g) => (semAcento(g.rotulo) ?? "") === k)?.contagem;
   const linhas: Valor[][] = [...chaves.entries()].map(([k, rotulo], i) => {
@@ -484,15 +539,21 @@ export async function gerarExcelRelatorioGeral(rel: RelatorioGeral): Promise<{ b
     abaResumoGerencial(ctx, "Resumo gerencial", "Resumo gerencial — Prestadores", rel, p);
     abaResumoIndividual(ctx, "Resumo por prestador", "Resumo individual por prestador", rel, p);
     abaNaoLiberadas(ctx, "ATs não liberadas", "ATs que permanecem não liberadas — Prestadores", rel, p.naoLiberadas.map((at) => ({ cat: p, at })), false);
+    abaSemAt(ctx, "Análises sem Nº AT", "Análises sem N° AT — Prestadores", rel, [p], false);
     abaHistorico(ctx, "Histórico de submissões", "Histórico completo das submissões — Prestadores", rel, [p], false);
     abaInconsistencias(ctx, "Inconsistências", "Inconsistências e registros para conferência — Prestadores", rel, [p], false);
+    abaNormalizados(ctx, rel, [p], false);
+    abaAlertas(ctx, rel, [p], false);
   } else if (rel.modalidade === "CESSIONARIOS" && c) {
     abaCompleta(ctx, "Relatório completo", "Relatório de Cessionários — situação atual de cada AT", rel, c, false);
     abaResumoGerencial(ctx, "Resumo gerencial", "Resumo gerencial — Cessionários", rel, c);
     abaResumoIndividual(ctx, "Resumo por cessionário", "Resumo individual por cessionário", rel, c);
     abaNaoLiberadas(ctx, "ATs não liberadas", "ATs que permanecem não liberadas — Cessionários", rel, c.naoLiberadas.map((at) => ({ cat: c, at })), false);
+    abaSemAt(ctx, "Análises sem Nº AT", "Análises sem N° AT — Cessionários", rel, [c], false);
     abaHistorico(ctx, "Histórico de submissões", "Histórico completo das submissões — Cessionários", rel, [c], false);
     abaInconsistencias(ctx, "Inconsistências", "Inconsistências e registros para conferência — Cessionários", rel, [c], false);
+    abaNormalizados(ctx, rel, [c], false);
+    abaAlertas(ctx, rel, [c], false);
   } else if (rel.modalidade === "CONSOLIDADO" && p && c) {
     abaVisaoGeral(ctx, rel, p, c);
     abaCompleta(ctx, "Prestadores completo", "Relatório completo de Prestadores", rel, p, false);
@@ -501,8 +562,11 @@ export async function gerarExcelRelatorioGeral(rel: RelatorioGeral): Promise<{ b
     abaIndicadoresDisciplina(ctx, rel, p, c);
     abaNaoLiberadas(ctx, "ATs não liberadas", "ATs que permanecem não liberadas — Prestadores e Cessionários", rel,
       [...p.naoLiberadas.map((at) => ({ cat: p, at })), ...c.naoLiberadas.map((at) => ({ cat: c, at }))], true);
+    abaSemAt(ctx, "Análises sem Nº AT", "Análises sem N° AT — Prestadores e Cessionários", rel, [p, c], true);
     abaHistorico(ctx, "Histórico de submissões", "Histórico completo das submissões — Prestadores e Cessionários", rel, [p, c], true);
     abaInconsistencias(ctx, "Inconsistências", "Inconsistências e registros para conferência — Prestadores e Cessionários", rel, [p, c], true);
+    abaNormalizados(ctx, rel, [p, c], true);
+    abaAlertas(ctx, rel, [p, c], true);
   }
 
   const bruto = Buffer.from(await wb.xlsx.writeBuffer());

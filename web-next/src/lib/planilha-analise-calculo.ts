@@ -122,7 +122,19 @@ export function dataIso(valor: unknown): string | null {
 
 export type LinhaPlanilha = Record<string, unknown> & { _linha_excel?: number };
 
-export function normalizarLinha(bruta: Record<string, unknown>): LinhaPlanilha {
+/** Campos invertidos na planilha: N° AT com um número pequeno (1, 2, 3…) e
+ * REV. AT com o código da AT (ex.: N° AT = 1, REV. AT = "0399/10"). Troca de
+ * volta na leitura — só no código, a planilha não é alterada. Sem isso o
+ * REV. AT (que vira inteiro) perde o código da AT e a análise fica sem AT. */
+export function corrigirAtInvertido(bruta: Record<string, unknown>): Record<string, unknown> {
+  const at = String(bruta.num_at ?? "").trim();
+  const rev = String(bruta.revisao_at ?? "").trim();
+  if (/^\d{1,2}$/.test(at) && /\d+\s*\/+\s*\d{2}/.test(rev)) return { ...bruta, num_at: rev, revisao_at: Number(at) };
+  return bruta;
+}
+
+export function normalizarLinha(brutaOriginal: Record<string, unknown>): LinhaPlanilha {
+  const bruta = corrigirAtInvertido(brutaOriginal);
   const linha: LinhaPlanilha = {};
   for (const [campo, valor] of Object.entries(bruta)) {
     if (campo === "_linha_excel") linha[campo] = valor as number;
@@ -225,7 +237,12 @@ export function diffCampos(
   for (const [campo, valorNovo] of Object.entries(novo)) {
     if (CAMPOS_IGNORADOS_NA_COMPARACAO.has(campo) || vazio(valorNovo)) continue;
     const valorExistente = existente[campo];
-    if (vazio(valorExistente)) preenchimentos[campo] = valorNovo;
+    // Marcador ("***", "-", "0") gravado no banco no lugar do N° AT conta como vazio quando a
+    // planilha já traz uma AT válida — senão a AT preenchida depois virava "conflito" e a
+    // análise continuava "sem AT" no relatório.
+    const marcadorDeAt = campo === "num_at" && !vazio(valorExistente) && numAtNormalizado(valorExistente) === null
+      && /^[*\-–—.\s0]+$/.test(String(valorExistente).trim()) && numAtNormalizado(valorNovo) !== null;
+    if (vazio(valorExistente) || marcadorDeAt) preenchimentos[campo] = valorNovo;
     else if (!valoresEquivalentes(valorExistente, valorNovo, campo)) conflitos[campo] = [valorExistente, valorNovo];
   }
   return { preenchimentos, conflitos };

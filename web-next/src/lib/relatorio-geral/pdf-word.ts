@@ -2,7 +2,7 @@ import { criarDocumento, documentoParaBuffer as pdfParaBuffer, cabecalho, secao 
 import { desenharBarrasHorizontaisEmpilhadas, desenharDonut } from "@/lib/export-pdf-graficos";
 import type { Paragraph, Table } from "docx";
 import { cabecalhoInstitucional, documentoParaBuffer as wordParaBuffer, secao as wordSecao, paragrafo, tabelaDados as wordTabela, tabelaIndicadores, nomeArquivo } from "@/lib/export-word";
-import { contar, NOTA_PERCENTUAIS, pctResultado, type AtConsolidada, type GrupoResumo, type RelatorioCategoria } from "@/lib/relatorio-geral/calculo";
+import { contar, type GrupoSemAt, NOTA_PERCENTUAIS, pctResultado, type AtConsolidada, type GrupoResumo, type RelatorioCategoria } from "@/lib/relatorio-geral/calculo";
 import type { RelatorioGeral } from "@/lib/relatorio-geral/dados";
 
 const VERDE = "#16A34A";
@@ -15,23 +15,27 @@ const pctTxt = (n: number) => `${n.toLocaleString("pt-BR", { maximumFractionDigi
 
 function filtrosTexto(rel: RelatorioGeral): string {
   const f = rel.filtros;
+  const escopo = rel.modalidade === "PRESTADORES" ? [f.codigos?.length ? `prestadores (códigos): ${f.codigos.join(", ")}` : "prestadores: todos"]
+    : rel.modalidade === "CESSIONARIOS" ? ["cessionários: todos da base"]
+      : [f.codigos?.length ? `prestadores (códigos): ${f.codigos.join(", ")}` : "prestadores: todos", "cessionários: todos da base"];
   const p = [
-    f.codigos?.length ? `códigos: ${f.codigos.join(", ")}` : null,
+    ...escopo,
     f.de || f.ate ? `período: ${fmtData(f.de)} a ${fmtData(f.ate)}` : null,
     f.empresa ? `empresa: ${f.empresa}` : null, f.obra ? `obra/projeto: ${f.obra}` : null,
     f.disciplina ? `disciplina: ${f.disciplina}` : null, f.situacao ? `situação: ${f.situacao}` : null, f.tipo ? `tipo: ${f.tipo}` : null,
   ].filter(Boolean);
-  return p.length ? p.join(" · ") : "sem filtros adicionais";
+  return p.join(" · ");
 }
 
 function indicadores(cat: RelatorioCategoria): [string, string][] {
   const c = cat.resumo.contagem;
   const ent = NOME[cat.categoria].toLowerCase();
   return [
-    [`${NOME[cat.categoria]} analisados`, String(cat.resumo.entidades)],
-    ["Empresas", String(cat.resumo.empresas)],
-    [cat.categoria === "PRESTADOR" ? "Obras/projetos" : "Empreendimentos (campo parcial na base)", String(cat.resumo.obras)],
-    ["Projetos (PEP)", String(cat.resumo.projetos)],
+    ...(cat.codigosSolicitados.length ? [[`${NOME[cat.categoria]} solicitados (códigos)`, String(cat.resumo.entidadesSolicitadas)] as [string, string]] : []),
+    [`${NOME[cat.categoria]} com AT numerada (códigos)`, String(cat.resumo.entidades)],
+    ["Empresas (nomes distintos)", String(cat.resumo.empresas)],
+    [cat.categoria === "PRESTADOR" ? "Obras/projetos (Obra de Referência da última submissão)" : "Empreendimentos", cat.resumo.obras === null ? "n/a" : String(cat.resumo.obras)],
+    ["Projetos (PEP)", cat.resumo.projetos === null ? "n/a" : String(cat.resumo.projetos)],
     ["ATs analisadas (com Nº de AT)", String(c.total)],
     ["ATs com resultado (base dos percentuais)", String(c.comResultado)],
     ["ATs liberadas", `${c.liberada} (${pctTxt(pctResultado(c.liberada, c))})`],
@@ -48,9 +52,17 @@ const linhasGrupo = (grupos: GrupoResumo[]) => grupos.map((g) => ({
 }));
 
 const linhaAt = (at: AtConsolidada) => ({
-  "Código": at.codigo, "Empresa": at.empresa, "Disciplina": at.disciplina, "AT": at.numAt ?? "SEM AT",
-  "Última submissão": fmtData(at.dataUltima), "Status": at.statusAtual,
+  "Código": at.codigo, "Empresa": at.empresa, "Disciplina": at.disciplina, "AT": at.numAt,
+  "Solicitação (última)": fmtData(at.dataSolicitacaoUltima), "Análise (última)": fmtData(at.dataAnaliseUltima), "Status": at.statusAtual,
 });
+const COLUNAS_AT = ["Código", "Empresa", "Disciplina", "AT", "Solicitação (última)", "Análise (última)", "Status"];
+
+const linhaSemAt = (g: GrupoSemAt) => ({
+  "Código": g.codigo, "Empresa": g.empresa, "Disciplina": g.disciplina, "Obra": g.obra || "—", "Análises": g.submissoes.length,
+  "Solicitação (última)": fmtData(g.dataSolicitacaoUltima), "Status": g.statusAtual,
+  "Observação": g.possivelmenteSuperada ? `possivelmente superada pela AT ${g.superadaPor}` : "sem N° AT",
+});
+const COLUNAS_SEM_AT = ["Código", "Empresa", "Disciplina", "Obra", "Análises", "Solicitação (última)", "Status", "Observação"];
 
 // ---------------------------------------------------------------- PDF
 
@@ -94,11 +106,17 @@ function secaoPdfCategoria(doc: PDFKit.PDFDocument, cat: RelatorioCategoria) {
   pdfSecao(doc, `${nome} — resumo individual`);
   pdfTabela(doc, ["Código — Empresa", "ATs", "Liberadas", "C/ restrição", "Não lib.", "% liberadas"],
     cat.porEntidade.map((g) => ({
-      "Código — Empresa": g.rotulo, "ATs": g.contagem.total, "Liberadas": g.contagem.liberada, "C/ restrição": g.contagem.restricao,
+      "Código — Empresa": g.nota ? `${g.rotulo} (${g.nota})` : g.rotulo, "ATs": g.contagem.total, "Liberadas": g.contagem.liberada, "C/ restrição": g.contagem.restricao,
       "Não lib.": g.contagem.naoLiberada, "% liberadas": pctTxt(g.contagem.pctLiberacao),
     })));
   pdfSecao(doc, `${nome} — ATs que permanecem não liberadas`);
-  pdfTabela(doc, ["Código", "Empresa", "Disciplina", "AT", "Última submissão", "Status"], cat.naoLiberadas.map(linhaAt));
+  pdfTabela(doc, COLUNAS_AT, cat.naoLiberadas.map(linhaAt));
+  pdfSecao(doc, `${nome} — análises sem N° AT (${cat.semAt.length} grupos, fora dos totais)`);
+  pdfTabela(doc, COLUNAS_SEM_AT, cat.semAt.map(linhaSemAt));
+  if (cat.normalizacoes.some((n) => n.atNorm)) {
+    pdfSecao(doc, `${nome} — códigos de AT normalizados`);
+    pdfTabela(doc, ["Linha", "Código", "Valor original", "AT usada"], cat.normalizacoes.filter((n) => n.atNorm).map((n) => ({ "Linha": n.linhaPlanilha ?? n.linhaId, "Código": n.codigo, "Valor original": n.valorOriginal, "AT usada": n.atNorm })));
+  }
   const erros = cat.inconsistencias.filter((i) => i.flag.severidade !== "INFO");
   pdfSecao(doc, `${nome} — registros para conferência (${erros.length})`);
   const porTipo = new Map<string, number>();
@@ -116,12 +134,12 @@ export async function gerarPdfRelatorioGeral(rel: RelatorioGeral): Promise<{ buf
   const c = rel.cessionarios;
 
   if (rel.modalidade === "CONSOLIDADO" && p && c) {
-    const pc = p.resumo.contagem; const cc = c.resumo.contagem; const gl = contar([...p.comAt, ...c.comAt]);
+    const pc = p.resumo.contagem; const cc = c.resumo.contagem; const gl = contar([...p.ats, ...c.ats]);
     const linha = (n: string, a: number, b: number, g: number) => [n, String(a), String(b), String(g)];
     pdfSecao(doc, "Visão geral da operação");
     pdfTabela(doc, ["Indicador", "Prestadores", "Cessionários", "Global"], [
-      ["Códigos analisados", p.resumo.entidades, c.resumo.entidades, "—"], ["Empresas", p.resumo.empresas, c.resumo.empresas, "—"],
-      ["Obras/empreendimentos", p.resumo.obras, c.resumo.obras, p.resumo.obras + c.resumo.obras],
+      ["Códigos com AT numerada", p.resumo.entidades, c.resumo.entidades, "—"], ["Empresas (nomes distintos)", p.resumo.empresas, c.resumo.empresas, "—"],
+      ["Obras/empreendimentos", p.resumo.obras ?? "n/a", c.resumo.obras ?? "n/a", "—"],
       ["ATs analisadas", pc.total, cc.total, gl.total], ["Liberadas", pc.liberada, cc.liberada, gl.liberada],
       ["Liberadas c/ restrição", pc.restricao, cc.restricao, gl.restricao], ["Não liberadas", pc.naoLiberada, cc.naoLiberada, gl.naoLiberada],
       ["% liberadas", pctTxt(pc.pctLiberacao), pctTxt(cc.pctLiberacao), pctTxt(gl.pctLiberacao)],
@@ -160,7 +178,7 @@ function secaoWord(cat: RelatorioCategoria): (Paragraph | Table)[] {
     wordSecao(`${nome} — resumo individual`, 2),
     ...wordTabela(["Código — Empresa", "ATs", "Liberadas", "C/ restrição", "Não lib.", "% liberadas"],
       cat.porEntidade.map((g) => ({
-        "Código — Empresa": g.rotulo, "ATs": g.contagem.total, "Liberadas": g.contagem.liberada, "C/ restrição": g.contagem.restricao,
+        "Código — Empresa": g.nota ? `${g.rotulo} (${g.nota})` : g.rotulo, "ATs": g.contagem.total, "Liberadas": g.contagem.liberada, "C/ restrição": g.contagem.restricao,
         "Não lib.": g.contagem.naoLiberada, "% liberadas": pctTxt(g.contagem.pctLiberacao),
       }))),
     wordSecao(`${nome} — distribuição por disciplina`, 2),
@@ -170,7 +188,9 @@ function secaoWord(cat: RelatorioCategoria): (Paragraph | Table)[] {
         "Não lib.": g.contagem.naoLiberada, "% liberadas": pctTxt(g.contagem.pctLiberacao),
       }))),
     wordSecao(`${nome} — ATs que permanecem não liberadas`, 2),
-    ...wordTabela(["Código", "Empresa", "Disciplina", "AT", "Última submissão", "Status"], cat.naoLiberadas.map(linhaAt)),
+    ...wordTabela(COLUNAS_AT, cat.naoLiberadas.map(linhaAt)),
+    wordSecao(`${nome} — análises sem N° AT (fora dos totais)`, 2),
+    ...wordTabela(COLUNAS_SEM_AT, cat.semAt.map(linhaSemAt)),
   ];
 }
 
@@ -185,7 +205,7 @@ export async function gerarWordRelatorioGeral(rel: RelatorioGeral, usuario: stri
   ];
   const p = rel.prestadores; const c = rel.cessionarios;
   if (rel.modalidade === "CONSOLIDADO" && p && c) {
-    const pc = p.resumo.contagem; const cc = c.resumo.contagem; const gl = contar([...p.comAt, ...c.comAt]);
+    const pc = p.resumo.contagem; const cc = c.resumo.contagem; const gl = contar([...p.ats, ...c.ats]);
     filhos.push(wordSecao("Visão geral da operação", 1));
     filhos.push(...wordTabela(["Indicador", "Prestadores", "Cessionários", "Global"], [
       { Indicador: "ATs analisadas", Prestadores: pc.total, "Cessionários": cc.total, Global: gl.total },
