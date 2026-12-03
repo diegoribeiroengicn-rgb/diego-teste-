@@ -190,7 +190,7 @@ export function SecaoCategoria({ cat, titulo }: { cat: RelatorioCategoria; titul
             Alertas e códigos normalizados ({cat.alertas.length + cat.atsSemSubmissaoValida.length} alertas · {cat.normalizacoes.filter((n) => n.atNorm).length} códigos normalizados)
           </summary>
           <ul className="mt-2 space-y-1 text-(--color-text-weak)">
-            {cat.normalizacoes.filter((n) => n.atNorm).map((n) => <li key={`n${n.linhaId}`}>Normalizado: {n.codigo} “{n.valorOriginal}” → {n.atNorm}</li>)}
+            {cat.normalizacoes.filter((n) => n.atNorm).map((n) => <li key={`n${n.linhaId}`}>Normalizado (linha {n.linhaPlanilha ?? "—"}): {n.codigo} “{n.valorOriginal}” → {n.atNorm}</li>)}
             {cat.atsSemSubmissaoValida.map((a) => <li key={`e${a.chave}`}>{a.submissoes.some((x) => x.classe === "PENDENTE") ? "Em análise" : "Só canceladas/obsoletas"} (fora das contagens): {a.codigo} AT {a.numAt} — {a.disciplina}</li>)}
             {cat.alertas.map((a, i) => <li key={`a${i}`}>{a.codigo} · {a.descricao}</li>)}
           </ul>

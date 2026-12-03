@@ -3,6 +3,8 @@
  * Lê a planilha pelo MESMO leitor da importação (lerPlanilha) e roda o cálculo do relatório.
  * Não grava nada — nem na planilha, nem no banco. */
 import fs from "node:fs";
+import ExcelJS from "exceljs";
+import { normalizarAts } from "../../src/lib/relatorio-geral/normalizar-at";
 import { lerPlanilha } from "../../src/lib/planilha-analise";
 import {
   classificarStatus, compararSubmissoes, LISTA_PADRAO_PRESTADORES, montarRelatorioCategoria,
@@ -30,7 +32,7 @@ const n = (v: unknown) => (v == null || Number.isNaN(Number(v)) ? null : Number(
 
 function paraBase(l: Linha, entidade: "prestador" | "cessionario"): LinhaBase {
   return {
-    id: Number(l._linha_excel), item: n(l.item), codigo: s(l.codigo), empresa: s(l[entidade]), disciplina: s(l.disciplina),
+    id: Number(l._linha_excel), linha_planilha: Number(l._linha_excel), at_invertido: !!l._at_invertido, item: n(l.item), codigo: s(l.codigo), empresa: s(l[entidade]), disciplina: s(l.disciplina),
     obra: entidade === "prestador" ? s(l.obra_referencia) : null, tipo: entidade === "cessionario" ? s(l.tipo) : null,
     projeto: entidade === "prestador" ? s(l.peps) : null, num_at: s(l.num_at), revisao: n(l.revisao), revisao_at: n(l.revisao_at),
     num_documentos: n(l.num_documentos), data_solicitacao: s(l.data_solicitacao), data_analise: s(l.data_analise), status_analise: s(l.status_analise),
@@ -90,6 +92,70 @@ function aceitacao(nome: string, rel: RelatorioCategoria, esperado: Esperado, to
   }
 }
 
+const LINHAS_INDEVIDAS_C = [633, 632, 631, 646, 521, 637, 340, 636, 659, 649, 617, 619, 494, 616, 499, 622];
+
+async function testesPontuais(buf: Buffer, p: LinhaBase[], c: LinhaBase[], relP: RelatorioCategoria, relC: RelatorioCategoria) {
+  const checa = (cond: boolean, rot: string, det = "") => { if (!cond) falhas++; console.log(`  ${cond ? "✓" : "✗"} ${rot}${det ? "  " + det : ""}`); };
+  console.log("\n== Regressão (não pode mudar)");
+  const cp = relP.resumo.contagem, cc = relC.resumo.contagem;
+  checa(cp.total === 128 && cp.liberada === 54 && cp.restricao === 28 && cp.naoLiberada === 46, "Prestadores 128 ATs → 54/28/46", `obtido ${cp.total} → ${cp.liberada}/${cp.restricao}/${cp.naoLiberada}`);
+  checa(relP.resumo.entidades === 22 && relP.resumo.empresas === 10 && relP.resumo.obras === 57 && relP.resumo.projetos === 17, "Prestadores: 22 códigos, 10 empresas, 57 obras, 17 PEPs", `obtido ${relP.resumo.entidades}/${relP.resumo.empresas}/${relP.resumo.obras}/${relP.resumo.projetos}`);
+  checa(relP.semAt.length === 48, "Prestadores: 48 grupos sem N° AT", `obtido ${relP.semAt.length}`);
+  checa(cc.total === 260 && cc.liberada === 103 && cc.restricao === 93 && cc.naoLiberada === 64, "Cessionários 260 ATs → 103/93/64", `obtido ${cc.total} → ${cc.liberada}/${cc.restricao}/${cc.naoLiberada}`);
+  checa(relC.resumo.entidades === 68 && relC.resumo.empresas === 70, "Cessionários: 68 códigos, 70 empresas", `obtido ${relC.resumo.entidades}/${relC.resumo.empresas}`);
+  checa(relP.naoLiberadas.length === 46 && relC.naoLiberadas.length === 64, "Não liberadas: 46 (prestadores) e 64 (cessionários)", `obtido ${relP.naoLiberadas.length}/${relC.naoLiberadas.length}`);
+
+  console.log("\n== Análises sem N° AT");
+  checa(relC.semAt.length === 91, "1. Cessionários: 91 grupos sem N° AT", `obtido ${relC.semAt.length}`);
+  const idsGrupos = new Set(relC.semAt.flatMap((g) => g.submissoes.map((x) => x.id)));
+  const indevidas = LINHAS_INDEVIDAS_C.filter((l) => idsGrupos.has(l));
+  checa(indevidas.length === 0, "1. nenhum dos 16 grupos indevidos (linhas 633, 632, 631, 646, 521…)", indevidas.length ? `linhas ainda em grupo sem AT: ${indevidas.join(", ")}` : "");
+  checa(!relC.semAt.some((g) => g.codigo === "L072" && g.disciplina.toUpperCase().startsWith("EL")), "1. L072 ELÉTRICA (02/09) inexistente — não aparece");
+  for (const [cod, disc] of [["F322", "ELETRICA"], ["L194", "ART/RRT"], ["L323", "ART/RRT"]]) {
+    const g = relC.semAt.find((x) => x.codigo === cod && (x.disciplina.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase() === disc));
+    checa(!!g && g.submissoes.length === 1, `2. ${cod} ${disc}: Análises = 1`, `obtido ${g?.submissoes.length ?? "grupo ausente"}`);
+  }
+  for (const [nome, rel, base] of [["prestadores", relP, p], ["cessionários", relC, c]] as const) {
+    const norm = normalizarAts(base.map((b) => ({ id: b.id, codigo: (b.codigo ?? "").trim().toUpperCase(), disciplina: b.disciplina, num_at: b.num_at })));
+    const vinc = rel.semAt.flatMap((g) => g.submissoes).filter((x) => norm.get(x.id)?.atNorm);
+    checa(vinc.length === 0, `3. ${nome}: nenhum grupo sem N° AT contém linha com N° AT vinculável`, vinc.length ? `linhas: ${vinc.map((x) => x.id).join(", ")}` : "");
+    const ruins = rel.semAt.filter((g) => g.statusAtual === "SEM RESULTADO" && g.submissoes.some((x) => classificarStatus(x.status_analise).classe === "CONCLUSIVA"));
+    checa(ruins.length === 0, `4. ${nome}: nenhum grupo SEM RESULTADO contém linha com status válido`, ruins.length ? `${ruins.length} grupo(s)` : "");
+  }
+
+  console.log("\n== Códigos de AT normalizados");
+  const linhasP = relP.normalizacoes.map((x) => x.linhaPlanilha).sort((a, b) => (a ?? 0) - (b ?? 0));
+  checa(JSON.stringify(linhasP) === JSON.stringify([580, 641, 645, 651, 663, 674, 721, 722]), "5. Prestadores: 8 itens nas linhas 580, 641, 645, 651, 663, 674, 721, 722", `obtido ${linhasP.join(", ")}`);
+  checa(relC.normalizacoes.length === 0, "6. Cessionários: tabela de normalizados vazia", `obtido ${relC.normalizacoes.length}`);
+  const l147 = relC.alertas.filter((a) => a.tipo === "AT_ANO_ATIPICO" && a.codigo === "L147");
+  checa(l147.length === 1 && /564, 640 e 793/.test(l147[0].descricao), "6. L147 0123/23 aparece uma vez em Alertas, citando 564, 640 e 793", l147[0]?.descricao ?? "ausente");
+
+  console.log("\n== Rastreabilidade (7): N° AT da linha citada = Valor original");
+  const wb = new ExcelJS.Workbook(); await wb.xlsx.load(buf as unknown as Parameters<typeof wb.xlsx.load>[0]);
+  const limpa = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim();
+  let verificados = 0, ruinsT7 = 0;
+  for (const [aba, rel] of [["PROJ_PREST", relP], ["PROJ_CESS", relC]] as const) {
+    const ws = wb.getWorksheet(aba)!; const cab: Record<string, number> = {};
+    ws.getRow(5).eachCell((cel, i) => { cab[limpa(cel.value)] = i; });
+    const citacoes = [
+      ...rel.normalizacoes.map((x) => ({ linha: x.linhaPlanilha, original: x.valorOriginal, inv: x.observacao != null })),
+      ...rel.alertas.filter((a) => a.tipo === "AT_ANO_ATIPICO" || a.tipo === "AT_SEM_VINCULO").flatMap((a) => {
+        const ls = [...a.descricao.matchAll(/linhas? ([\d, e]+)\)/g)].flatMap((m) => m[1].match(/\d+/g) ?? []).map(Number);
+        return ls.map((linha) => ({ linha, original: a.at, inv: false }));
+      }),
+    ];
+    for (const ct of citacoes) {
+      const cel = ws.getRow(ct.linha as number);
+      const noAt = limpa(cel.getCell(cab["N° AT"]).value), noRev = limpa(cel.getCell(cab["REV. AT"]).value);
+      const confere = ct.inv ? noRev === ct.original : noAt === ct.original;
+      verificados++; if (!confere) { ruinsT7++; console.log(`  ✗ ${aba} linha ${ct.linha}: planilha tem N° AT "${noAt}" / REV. AT "${noRev}" ≠ valor original "${ct.original}"`); }
+    }
+  }
+  checa(ruinsT7 === 0, `7. ${verificados} itens que citam "Linha" conferidos na planilha`);
+  const itens = [...p, ...c].filter((b) => b.item != null && b.linha_planilha != null && b.item + 5 !== b.linha_planilha);
+  checa(itens.length === 0, "7. Item = linha − 5 em todas as linhas (derivação usada quando só o banco é conhecido)", itens.length ? `${itens.length} exceções` : "");
+}
+
 (async () => {
   const buf = fs.readFileSync(arquivo);
   const p = (await lerPlanilha(buf, "prestadores")).linhas.map((l) => paraBase(l as Linha, "prestador"));
@@ -98,11 +164,12 @@ function aceitacao(nome: string, rel: RelatorioCategoria, esperado: Esperado, to
   const relP = montarRelatorioCategoria(p, "PRESTADOR", { codigos: LISTA_PADRAO_PRESTADORES });
   const relC = montarRelatorioCategoria(c, "CESSIONARIO", {});
   console.log(`Normalizações de N° AT: prestadores ${relP.normalizacoes.length}, cessionários ${relC.normalizacoes.length}`);
-  for (const x of [...relP.normalizacoes, ...relC.normalizacoes].filter((z) => z.atNorm)) console.log(`   linha ${x.linhaPlanilha ?? x.linhaId}: ${x.codigo} "${x.valorOriginal}" → ${x.atNorm}`);
+  for (const x of [...relP.normalizacoes, ...relC.normalizacoes]) console.log(`   linha ${x.linhaPlanilha} (Item ${x.item}): ${x.codigo} "${x.valorOriginal}" → ${x.atNorm}`);
   checagens("Prestadores (23 códigos)", relP, p, LISTA_PADRAO_PRESTADORES);
   checagens("Cessionários", relC, c, []);
   aceitacao("Prestadores (23 códigos)", relP, ESPERADO_P, TOTAL_P);
   aceitacao("Cessionários", relC, ESPERADO_C, TOTAL_C);
+  await testesPontuais(buf, p, c, relP, relC);
   console.log(falhas ? `\nRESULTADO: ${falhas} divergência(s).` : "\nRESULTADO: tudo conforme.");
   process.exit(falhas ? 1 : 0);
 })();

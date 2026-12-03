@@ -1,4 +1,4 @@
-import { semAcento } from "@/lib/planilha-analise-calculo";
+import { LINHA_CABECALHO, semAcento } from "@/lib/planilha-analise-calculo";
 import { normalizarAts, type RegraNormalizacao } from "@/lib/relatorio-geral/normalizar-at";
 
 /** Núcleo (puro, sem acesso a banco) do Relatório Geral: transforma as
@@ -41,7 +41,18 @@ export type LinhaBase = {
   data_solicitacao: string | null;
   data_analise: string | null;
   status_analise: string | null;
+  /** Linha real na aba da planilha (quando a origem a conhece). No banco só existe o Item
+   * (= linha − cabeçalho), então a linha é derivada: Item + LINHA_CABECALHO. */
+  linha_planilha?: number | null;
+  /** N° AT e REV. AT estavam invertidos na planilha e foram trocados na leitura. */
+  at_invertido?: boolean;
 };
+
+/** Linha real do Excel (cabeçalho na 5, dados a partir da 6) — nunca o Item cru. */
+export function linhaReal(l: Pick<LinhaBase, "linha_planilha" | "item">): number | null {
+  if (l.linha_planilha != null) return l.linha_planilha;
+  return l.item != null ? l.item + LINHA_CABECALHO : null;
+}
 
 export type Submissao = LinhaBase & {
   categoria: Categoria;
@@ -103,7 +114,11 @@ export type GrupoSemAt = {
 
 export type Normalizacao = {
   linhaId: number;
+  /** Linha real do Excel. */
   linhaPlanilha: number | null;
+  /** Valor da coluna Item. */
+  item: number | null;
+  observacao: string | null;
   codigo: string;
   disciplina: string;
   valorOriginal: string;
@@ -175,7 +190,7 @@ export function consolidar(linhas: LinhaBase[], categoria: Categoria): Resultado
   for (const l of linhas) {
     const cod = limpar(l.codigo).toUpperCase();
     if (!cod) {
-      alertas.push({ tipo: "SEM_CODIGO", codigo: "—", empresa: limpar(l.empresa), disciplina: limpar(l.disciplina), at: limpar(l.num_at), descricao: `Linha ${l.item ?? l.id} sem Código — ignorada no relatório.` });
+      alertas.push({ tipo: "SEM_CODIGO", codigo: "—", empresa: limpar(l.empresa), disciplina: limpar(l.disciplina), at: limpar(l.num_at), descricao: `Linha ${linhaReal(l) ?? l.id} sem Código — ignorada no relatório.` });
       continue;
     }
     if (!CODIGO_VALIDO.test(cod)) {
@@ -193,29 +208,41 @@ export function consolidar(linhas: LinhaBase[], categoria: Categoria): Resultado
   // normalização do N° AT (só no código)
   const resultadoNorm = normalizarAts(todas.map((s) => ({ id: s.id, codigo: s.codigo as string, disciplina: s.disciplina, num_at: s.num_at })));
   const normalizacoes: Normalizacao[] = [];
+  const pendentesDeAlerta = new Map<string, { tipo: string; s: Submissao; original: string; motivo: string; linhas: number[] }>();
   for (const s of todas) {
     const r = resultadoNorm.get(s.id)!;
     s.atNorm = r.atNorm;
-    if (r.regra !== "padrao") {
-      const original = limpar(s.num_at);
-      if (r.regra === "sem_codigo" && (original === "" || /^[*\-–—.\s0]+$/.test(original))) continue; // vazio comum: sem log
+    if (r.regra === "padrao") continue;
+    const original = limpar(s.num_at);
+    if (r.regra === "sem_codigo" && (original === "" || /^[*\-–—.\s0]+$/.test(original))) continue; // vazio comum: sem log
+    const linha = linhaReal(s);
+    // "Códigos normalizados" só lista quando o valor usado é DIFERENTE do original
+    if (r.atNorm && r.atNorm !== original) {
       normalizacoes.push({
-        linhaId: s.id, linhaPlanilha: s.item, codigo: s.codigo as string, disciplina: limpar(s.disciplina),
-        valorOriginal: original, atNorm: r.atNorm, regra: r.regra, motivo: r.motivo,
+        linhaId: s.id, linhaPlanilha: linha, item: s.item, codigo: s.codigo as string, disciplina: limpar(s.disciplina),
+        valorOriginal: original, atNorm: r.atNorm, regra: r.regra, observacao: s.at_invertido ? "N° AT e REV. AT invertidos na planilha" : null, motivo: r.motivo,
       });
-      if (r.regra === "ano_fora_do_padrao") {
-        alertas.push({ tipo: "AT_ANO_ATIPICO", codigo: s.codigo as string, empresa: limpar(s.empresa), disciplina: limpar(s.disciplina), at: original, descricao: `${r.motivo}.` });
-      }
-      if (r.regra === "sem_vinculo" || r.regra === "sem_codigo") {
-        alertas.push({ tipo: "AT_SEM_VINCULO", codigo: s.codigo as string, empresa: limpar(s.empresa), disciplina: limpar(s.disciplina), at: original, descricao: `${r.motivo} — tratada como análise sem N° AT.` });
-      }
     }
+    // sem alteração (ano atípico) ou sem vínculo: um alerta por código + valor, citando as linhas
+    const tipo = r.regra === "ano_fora_do_padrao" ? "AT_ANO_ATIPICO" : r.regra === "sem_vinculo" || r.regra === "sem_codigo" ? "AT_SEM_VINCULO" : null;
+    if (tipo) {
+      const k = `${tipo}|${s.codigo}|${original}`;
+      const g = pendentesDeAlerta.get(k) ?? { tipo, s, original, motivo: tipo === "AT_ANO_ATIPICO" ? "sufixo de ano fora do padrão (25/26) — confirmar" : `sem vínculo seguro com uma AT existente — tratada como análise sem N° AT`, linhas: [] };
+      if (linha != null) g.linhas.push(linha);
+      pendentesDeAlerta.set(k, g);
+    }
+  }
+  for (const g of pendentesDeAlerta.values()) {
+    const ls = [...new Set(g.linhas)].sort((x, y) => x - y);
+    const lista = ls.length > 1 ? `${ls.slice(0, -1).join(", ")} e ${ls[ls.length - 1]}` : String(ls[0] ?? "?");
+    alertas.push({ tipo: g.tipo, codigo: g.s.codigo as string, empresa: limpar(g.s.empresa), disciplina: limpar(g.s.disciplina), at: g.original,
+      descricao: `${g.s.codigo} "${g.original}": ${g.motivo} (linha${ls.length > 1 ? "s" : ""} ${lista}).` });
   }
 
   for (const s of todas) {
     if (s.classe === "INDEFINIDA") {
       alertas.push({ tipo: "STATUS_INVALIDO", codigo: s.codigo as string, empresa: limpar(s.empresa), disciplina: limpar(s.disciplina), at: limpar(s.num_at),
-        descricao: `Status Análise "${limpar(s.status_analise)}" (linha ${s.item ?? s.id}) não é um status válido — ignorado no cálculo; corrigir na planilha.` });
+        descricao: `Status Análise "${limpar(s.status_analise)}" (linha ${linhaReal(s) ?? s.id}) não é um status válido — ignorado no cálculo; corrigir na planilha.` });
     }
   }
 

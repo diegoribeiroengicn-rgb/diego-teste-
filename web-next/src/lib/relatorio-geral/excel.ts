@@ -370,12 +370,12 @@ function abaSemAt(ctx: Ctx, nome: string, titulo: string, rel: RelatorioGeral, c
 }
 
 function abaNormalizados(ctx: Ctx, rel: RelatorioGeral, cats: RelatorioCategoria[], comCategoria: boolean) {
-  const colunas = [...(comCategoria ? ["Categoria"] : []), "Linha na planilha (Item)", "Código", "Disciplina", "Valor original", "Código de AT usado", "Regra", "Observação"];
+  const colunas = [...(comCategoria ? ["Categoria"] : []), "Linha na planilha", "Item", "Código", "Disciplina", "Valor original", "Código de AT usado", "Regra", "Observação"];
   const ws = novaPlanilha(ctx, "Códigos normalizados", "Códigos de AT normalizados (só no código — a planilha não é alterada)", SUBTITULO(rel), colunas.map((c) => (c === "Observação" ? 70 : 20)));
   const regra: Record<string, string> = { formato: "Formato corrigido (zeros/prefixo)", ano_invalido: "Ano inválido → vínculo seguro", sem_vinculo: "Sem vínculo seguro (não vinculada)", sem_codigo: "Formato não reconhecido" };
   const linhas: Valor[][] = cats.flatMap((cat) => cat.normalizacoes.map((x): Valor[] => [
     ...(comCategoria ? [ROTULOS[cat.categoria].nomeCurto] : []),
-    x.linhaPlanilha, x.codigo, x.disciplina, x.valorOriginal, x.atNorm ?? "— (sem código de AT)", regra[x.regra] ?? x.regra, x.motivo ?? "",
+    x.linhaPlanilha, x.item, x.codigo, x.disciplina, x.valorOriginal, x.atNorm ?? "— (sem código de AT)", regra[x.regra] ?? x.regra, [x.motivo, x.observacao].filter(Boolean).join(" · "),
   ]));
   addTabela(ctx, ws, 4, colunas, linhas);
   ws.views = [{ state: "frozen", ySplit: 4, showGridLines: false }];

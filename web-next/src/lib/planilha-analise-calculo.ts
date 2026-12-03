@@ -129,7 +129,7 @@ export type LinhaPlanilha = Record<string, unknown> & { _linha_excel?: number };
 export function corrigirAtInvertido(bruta: Record<string, unknown>): Record<string, unknown> {
   const at = String(bruta.num_at ?? "").trim();
   const rev = String(bruta.revisao_at ?? "").trim();
-  if (/^\d{1,2}$/.test(at) && /\d+\s*\/+\s*\d{2}/.test(rev)) return { ...bruta, num_at: rev, revisao_at: Number(at) };
+  if (/^\d{1,2}$/.test(at) && /\d+\s*\/+\s*\d{2}/.test(rev)) return { ...bruta, num_at: rev, revisao_at: Number(at), _at_invertido: true };
   return bruta;
 }
 
@@ -138,6 +138,7 @@ export function normalizarLinha(brutaOriginal: Record<string, unknown>): LinhaPl
   const linha: LinhaPlanilha = {};
   for (const [campo, valor] of Object.entries(bruta)) {
     if (campo === "_linha_excel") linha[campo] = valor as number;
+    else if (campo === "_at_invertido") linha[campo] = valor as unknown as number; // marcador (só leitura)
     else if (CAMPOS_DATA.has(campo)) linha[campo] = dataIso(valor);
     else if (CAMPOS_INTEIROS.has(campo)) linha[campo] = inteiro(valor);
     else if (CAMPOS_TEXTO_MAIUSCULO.has(campo)) linha[campo] = texto(valor, true);

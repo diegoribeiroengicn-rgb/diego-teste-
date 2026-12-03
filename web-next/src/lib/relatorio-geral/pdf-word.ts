@@ -115,7 +115,7 @@ function secaoPdfCategoria(doc: PDFKit.PDFDocument, cat: RelatorioCategoria) {
   pdfTabela(doc, COLUNAS_SEM_AT, cat.semAt.map(linhaSemAt));
   if (cat.normalizacoes.some((n) => n.atNorm)) {
     pdfSecao(doc, `${nome} — códigos de AT normalizados`);
-    pdfTabela(doc, ["Linha", "Código", "Valor original", "AT usada"], cat.normalizacoes.filter((n) => n.atNorm).map((n) => ({ "Linha": n.linhaPlanilha ?? n.linhaId, "Código": n.codigo, "Valor original": n.valorOriginal, "AT usada": n.atNorm })));
+    pdfTabela(doc, ["Linha", "Código", "Valor original", "AT usada"], cat.normalizacoes.filter((n) => n.atNorm).map((n) => ({ "Linha": n.linhaPlanilha ?? "—", "Código": n.codigo, "Valor original": n.valorOriginal, "AT usada": n.atNorm })));
   }
   const erros = cat.inconsistencias.filter((i) => i.flag.severidade !== "INFO");
   pdfSecao(doc, `${nome} — registros para conferência (${erros.length})`);
