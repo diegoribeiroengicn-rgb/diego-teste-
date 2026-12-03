@@ -215,3 +215,50 @@ export function desenharBarrasEmpilhadas(
     doc.font("Helvetica").fontSize(10).fillColor("#334155").text(ponto.rotulo, x + larguraGrupo * i, baseY + 2, { width: larguraGrupo, align: "center" });
   });
 }
+
+export type LinhaHorizontal = { rotulo: string; segmentos: number[]; total: number };
+
+/** Barras horizontais empilhadas (rótulo à esquerda, segmentos coloridos,
+ * total no fim) — usadas no Relatório Geral para comparar empresas/
+ * disciplinas por situação. Devolve a altura ocupada. */
+export function desenharBarrasHorizontaisEmpilhadas(
+  doc: PDFKit.PDFDocument,
+  opts: { x: number; y: number; largura: number; titulo?: string; cores: string[]; legenda: string[]; linhas: LinhaHorizontal[]; alturaLinha?: number },
+): number {
+  const NAVY = "#1B3A8A";
+  const { x, y, largura, cores, linhas } = opts;
+  const alturaLinha = opts.alturaLinha ?? 15;
+  let topo = y;
+  if (opts.titulo) {
+    doc.font("Helvetica-Bold").fontSize(11).fillColor(NAVY).text(opts.titulo, x, topo, { width: largura });
+    topo += 17;
+  }
+  // legenda
+  let lx = x;
+  opts.legenda.forEach((nome, i) => {
+    doc.fillColor(cores[i]).rect(lx, topo + 1, 8, 8).fill();
+    doc.font("Helvetica").fontSize(8).fillColor("#334155").text(nome, lx + 11, topo, { lineBreak: false });
+    lx += 11 + doc.widthOfString(nome) + 16;
+  });
+  topo += 16;
+
+  const larguraRotulo = Math.min(210, largura * 0.38);
+  const larguraBarras = largura - larguraRotulo - 34;
+  const maior = Math.max(1, ...linhas.map((l) => l.total));
+  linhas.forEach((linha, i) => {
+    const ly = topo + i * alturaLinha;
+    doc.font("Helvetica").fontSize(8).fillColor("#0F172A")
+      .text(linha.rotulo, x, ly + 2, { width: larguraRotulo - 6, height: alturaLinha, ellipsis: true, lineBreak: false });
+    let bx = x + larguraRotulo;
+    linha.segmentos.forEach((valor, s) => {
+      const w = (valor / maior) * larguraBarras;
+      if (w > 0) {
+        doc.fillColor(cores[s]).rect(bx, ly + 1, w, alturaLinha - 3).fill();
+        if (w > 11) doc.font("Helvetica-Bold").fontSize(7).fillColor(s === 1 ? "#1F2937" : "#FFFFFF").text(String(valor), bx, ly + 3, { width: w, align: "center", lineBreak: false });
+      }
+      bx += w;
+    });
+    doc.font("Helvetica-Bold").fontSize(8).fillColor(NAVY).text(String(linha.total), bx + 4, ly + 3, { lineBreak: false });
+  });
+  return topo + linhas.length * alturaLinha - y;
+}

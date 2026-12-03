@@ -53,6 +53,7 @@ const GRUPOS_NAV: GrupoNav[] = [
       { rotulo: "Painel Consolidado", href: "/consolidado" },
       { rotulo: "Gantt Consolidado", href: "/gantt-consolidado" },
       { rotulo: "Relatórios Mensais", href: "/relatorios-mensais" },
+      { rotulo: "Relatório Geral", href: "/relatorio-geral" },
       { rotulo: "Lista de Prioridades", href: "/prioridades" },
       { rotulo: "Painel de Analistas", href: "/analistas" },
       { rotulo: "KPIs de Prazo dos Analistas", href: "/analistas/prazo" },
